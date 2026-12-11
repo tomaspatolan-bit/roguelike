@@ -2,6 +2,7 @@
   "_info": "Battle Ford and Forest. The river can be crossed at two fords on the sides (slow) and a narrow footbridge in the middle. Beyond the footbridge is a forest with a trail. Enemies are in groups (pods): a patrol at the left ford, spearmen at the right one, a camp beyond the forest with the sergeant. A group sleeps until a hero comes within wake m, someone wounds it, or another enemy fights within alarm_radius m of it. The forest does not slow the assassin. Enemy row: [type, x, y, (traits), {pod, arrive}]. foe_hp, foe_dmg = battle difficulty (multipliers of enemy health and damage).",
   "alarm_radius": 6,
   "mode": "utok",
+  "look": "morning",
   "foe_hp": 2.2, "foe_dmg": 2.2,
   "auto_plan": "hold",
   "name": "Ford and Forest",

@@ -6,6 +6,7 @@ Nejnovější nahoře. Každé rozhodnutí: datum (formát DD.MM.RRRR), co, pro�
 - **Lučištník má borovou zeleň `#27705E`** místo trávově zelené `#3C8A4C`. Na trávě dioramatu splýval (kontrast 2,0, odstín jen 36° od trávy), teď kontrast 2,8 a odstín 69°. Role zůstává zelená, jen modřejší a tmavší. Jezdec má kontrast s trávou 1,1, nechávám: nese ho kůň a obrys.
 - **Smazáno 16 starých modelů** (první generace postav, hladký pilot tanka a koně, starý druhý velitel). Nic je nenačítá; skripty, které je stavěly, zůstávají, kdyby bylo potřeba se k nim vrátit. `SK_Knight.glb` zůstává jako záložní model.
 - **Prostředí se slučuje do pár sítí** (1 413 → 144 vykreslení na Mostě přes řeku) a chůze se zpomaluje podle velikosti postavy.
+- **Les a domy jsou součást dioramatu.** Brod a les, Lesní ves a Závěrečná bitva přešly na nový vzhled (ráno, odpoledne, odpoledne). Domy Lesní vsi jsou dál jen dekorace, simulace o nich neví (jako dřív).
 - Rozhodl Claude na Tomovo „jdi na to“ (Tom může vrátit). Těžký úder Kuna čeká na průchod animacemi.
 
 ## 17.11.2026 – Velitelé podle postavy

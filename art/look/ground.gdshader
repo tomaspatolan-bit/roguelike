@@ -14,6 +14,9 @@ uniform float dark_amount : hint_range(0.0, 1.0) = 0.3;
 uniform float path_strength : hint_range(0.0, 1.0) = 0.0;
 uniform float path_x = 0.0;
 uniform float path_width = 1.15;
+uniform float path2_strength : hint_range(0.0, 1.0) = 0.0;   // second path, only along a z range (forest trail)
+uniform float path2_x = 0.0;
+uniform vec2 path2_z = vec2(0.0, 0.0);
 uniform float wrap : hint_range(0.0, 1.0) = 0.45;
 
 varying vec3 wp;
@@ -57,6 +60,12 @@ void fragment() {
 	float pd = abs(wp.x - (path_x + sin(wp.z * 0.21) * 0.7));
 	float pt = (1.0 - smoothstep(path_width * 0.25, path_width, pd + (soft(wp.xz * 0.35 + 5.0) - 0.5) * 0.7)) * path_strength;
 	col = mix(col, path.rgb, pt);
+	if (path2_strength > 0.0) {
+		float pd2 = abs(wp.x - (path2_x + sin(wp.z * 0.27 + 1.3) * 0.35));
+		float inz = smoothstep(path2_z.x, path2_z.x + 1.5, wp.z) * (1.0 - smoothstep(path2_z.y - 1.5, path2_z.y, wp.z));
+		float pt2 = (1.0 - smoothstep(path_width * 0.2, path_width * 0.8, pd2 + (soft(wp.xz * 0.35 + 9.0) - 0.5) * 0.6)) * path2_strength * inz;
+		col = mix(col, path.rgb, pt2);
+	}
 	// sand where the land drops to the water, darker when wet
 	// (the meadow itself undulates down to about -0.10, so the sand starts below that)
 	float hh = wp.y + (soft(wp.xz * 0.5) - 0.5) * 0.05;

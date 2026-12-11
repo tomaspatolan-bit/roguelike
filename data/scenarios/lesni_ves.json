@@ -1,6 +1,8 @@
 {
-  "_info": "Defense: the house holds Forest Village against three waves of brigands (four each, the burner in the third). An enemy with the arrive order arrives at the given battle time (s). The cottages are placeholder art (houses: x, y, width, depth, rotation). The only battle with deployment.",
+  "_info": "Defense: the house holds Forest Village against three waves of brigands (four each, the burner in the third). An enemy with the arrive order arrives at the given battle time (s). Cottages (houses: x, y, width, depth, rotation) are decoration only: the simulation does not know them. The only battle with deployment.",
   "mode": "obrana",
+  "look": "afternoon",
+  "diorama": [-20, 20, -20, 30],
   "foe_hp": 2.0,
   "foe_dmg": 2.0,
   "name": "Defense of Forest Village",

@@ -88,6 +88,8 @@ static func build(root: Node3D, scenario: Dictionary, camera_defaults: Dictionar
 		_water(root, look, area, river, terrain)
 		_crossings(root, look, river)
 		_bank_rocks(root, look, area, river)
+	_forests(root, scenario, look, river)
+	_houses(root, scenario, look, river)
 	_vegetation(root, scenario, look, area, river)
 	_camp(root, scenario, look)
 	_merge_static(root)
@@ -386,10 +388,22 @@ static func _terrain(root: Node3D, scenario: Dictionary, look: Dictionary, area:
 	gm.set_shader_parameter("bank", c(look, "bank"))
 	gm.set_shader_parameter("path", c(look, "path", -1, "#c7ad80"))
 	gm.set_shader_parameter("water_y", WATER_Y)
+	var path_x := 1e9
 	for cr: Dictionary in river.get("crossings", []):
-		if String(cr.get("kind", "most")) == "most":
-			gm.set_shader_parameter("path_x", (float(cr["x0"]) + float(cr["x1"])) / 2.0)
+		if String(cr.get("kind", "most")) in ["most", "lavka"] and path_x > 1e8:
+			path_x = (float(cr["x0"]) + float(cr["x1"])) / 2.0
+			gm.set_shader_parameter("path_x", path_x)
 			gm.set_shader_parameter("path_strength", float(look.get("path_strength", 0.5)))
+	for f: Dictionary in scenario.get("forests", []):
+		var fp: Array = f.get("path", [])
+		if fp.size() != 2:
+			continue
+		var fx := (float(fp[0]) + float(fp[1])) / 2.0
+		if absf(fx - path_x) < 1.5:
+			continue   # the trail continues the path to the crossing
+		gm.set_shader_parameter("path2_x", fx)
+		gm.set_shader_parameter("path2_z", Vector2(-float(f["y1"]) - 1.5, -float(f["y0"]) + 1.5))
+		gm.set_shader_parameter("path2_strength", float(look.get("path_strength", 0.5)))
 	ground.material_override = gm
 	ground.name = "Ground"
 	root.add_child(ground)
@@ -745,6 +759,12 @@ static func _vegetation(root: Node3D, scenario: Dictionary, look: Dictionary, ar
 	for e: Variant in scenario.get("enemies", []):
 		if e is Array and (e as Array).size() >= 3:
 			keep_clear.append(Vector2(float(e[1]), float(e[2])))
+	var no_grow: Array[Rect2] = []   # forests and houses (own trees, walls)
+	for f: Dictionary in scenario.get("forests", []):
+		no_grow.append(Rect2(float(f["x0"]) - 0.8, float(f["y0"]) - 0.8, float(f["x1"]) - float(f["x0"]) + 1.6, float(f["y1"]) - float(f["y0"]) + 1.6))
+	for hz: Array in scenario.get("houses", []):
+		var hr := maxf(float(hz[2]), float(hz[3])) * 0.5 + 1.2
+		no_grow.append(Rect2(float(hz[0]) - hr, float(hz[1]) - hr, hr * 2.0, hr * 2.0))
 	var step := 2.1
 	var y := area.position.y + 1.5
 	while y < area.end.y - 1.0:
@@ -759,6 +779,12 @@ static func _vegetation(root: Node3D, scenario: Dictionary, look: Dictionary, ar
 				if p.x > float(cr["x0"]) - 1.3 and p.x < float(cr["x1"]) + 1.3 and p.y > lo - 5.0 and p.y < hi + 5.0:
 					on_way = true
 			if on_way:
+				continue
+			var blocked := false
+			for rr: Rect2 in no_grow:
+				if rr.has_point(p):
+					blocked = true
+			if blocked:
 				continue
 			var dx := maxf(play.position.x - p.x, p.x - play.end.x)
 			var dy := maxf(play.position.y - p.y, p.y - play.end.y)
@@ -792,6 +818,102 @@ static func _vegetation(root: Node3D, scenario: Dictionary, look: Dictionary, ar
 		var rp := Vector2(rr[0], rr[1])
 		_rock(root, rp, float(rr[2]) * 0.5, c(look, "rock"), rng, _height(rp, river))
 	_grass(root, look, area, river, rng, play)
+
+
+## Forests (scenario "forests" [{x0, x1, y0, y1, speed, path: [x0, x1]}], the simulation slows units there): dense
+## trees, mostly conifers, with a free trail along "path" and room around enemy posts. The trail is drawn by the
+## ground shader (second path, see _terrain).
+static func _forests(root: Node3D, scenario: Dictionary, look: Dictionary, river: Dictionary) -> void:
+	var posts: Array[Vector2] = []
+	for e: Variant in scenario.get("enemies", []):
+		if e is Array and (e as Array).size() >= 3:
+			posts.append(Vector2(float(e[1]), float(e[2])))
+	var lo := float(river.get("y0", 1e9))
+	var hi := float(river.get("y1", -1e9))
+	var fi := 0
+	for f: Dictionary in scenario.get("forests", []):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 911 + fi * 31
+		fi += 1
+		var path: Array = f.get("path", [])
+		var yy := float(f["y0"]) + 0.5
+		while yy < float(f["y1"]) - 0.2:
+			var xx := float(f["x0"]) + 0.5
+			while xx < float(f["x1"]) - 0.2:
+				var p := Vector2(xx + rng.randf_range(-0.45, 0.45), yy + rng.randf_range(-0.45, 0.45))
+				xx += 1.55
+				if path.size() == 2 and p.x > float(path[0]) - 0.7 and p.x < float(path[1]) + 0.7:
+					continue
+				if p.y > lo - 1.4 and p.y < hi + 1.4:
+					continue
+				var near_post := false
+				for q: Vector2 in posts:
+					if q.distance_to(p) < 1.6:
+						near_post = true
+				if near_post or rng.randf() < 0.12:
+					continue
+				_tree(root, p, Vector2(0, _height(p, river)), look, rng, rng.randf() < 0.65)
+			yy += 1.55
+
+
+## Village cottages (scenario "houses" [x, y, width, depth, rotation°]): stone plinth, whitewashed walls with a
+## timber frame, door and shutters, thatched roof with the ridge along the longer side, stone chimney. Decoration
+## only: the simulation does not know them (as before 11.12.2026).
+static func _houses(root: Node3D, scenario: Dictionary, look: Dictionary, river: Dictionary) -> void:
+	var wall := c(look, "wall", -1, "#e8dcc2")
+	var timber := c(look, "timber", -1, "#6b4a32")
+	var thatch := c(look, "thatch", -1, "#c9a257")
+	var stone := c(look, "rock")
+	var i := 0
+	for hz: Array in scenario.get("houses", []):
+		var w: float = hz[2]
+		var d: float = hz[3]
+		var p := Vector2(hz[0], hz[1])
+		var h := Node3D.new()
+		h.position = Vector3(p.x, _height(p, river), -p.y)
+		h.rotation.y = deg_to_rad(float(hz[4]))
+		root.add_child(h)
+		var wh := 1.55                    # wall height above the plinth
+		_block(h, Vector3(w + 0.16, 0.4, d + 0.16), Vector3(0, 0.12, 0), env_mat(stone.darkened(0.05)), 0.05)
+		_box(h, Vector3(w, wh, d), Vector3(0, 0.32 + wh / 2.0, 0), env_mat(wall.darkened(0.03 * (i % 2))))
+		var tm := env_mat(timber)
+		for sx: float in [-1.0, 1.0]:      # corner posts and the top beams
+			for sz: float in [-1.0, 1.0]:
+				_box(h, Vector3(0.16, wh, 0.16), Vector3(sx * (w / 2.0 - 0.02), 0.32 + wh / 2.0, sz * (d / 2.0 - 0.02)), tm)
+		for sz: float in [-1.0, 1.0]:
+			_box(h, Vector3(w + 0.1, 0.14, 0.16), Vector3(0, 0.32 + wh - 0.05, sz * (d / 2.0 - 0.02)), tm)
+			_box(h, Vector3(0.12, wh * 0.92, 0.14), Vector3(w * 0.18 * sz, 0.32 + wh / 2.0, -sz * (d / 2.0 + 0.0)), tm)   # mid posts
+		for sx: float in [-1.0, 1.0]:
+			_box(h, Vector3(0.16, 0.14, d + 0.1), Vector3(sx * (w / 2.0 - 0.02), 0.32 + wh - 0.05, 0), tm)
+		# door and shutters on the side towards the camera (+z local: the camera looks from low y, Godot z = -y)
+		var front := d / 2.0 + 0.03
+		_box(h, Vector3(0.62, 1.05, 0.06), Vector3(-w * 0.18, 0.32 + 0.53, front), env_mat(timber.darkened(0.2)))
+		for sx: float in [0.22, -0.4]:
+			_box(h, Vector3(0.42, 0.36, 0.05), Vector3(w * sx + 0.12, 0.32 + 1.0, front), env_mat(timber.darkened(0.35)))
+		# thatched roof: a prism, ridge along the longer side, overhanging eaves
+		var roof := MeshInstance3D.new()
+		var pm := PrismMesh.new()
+		var long_x := w >= d
+		var span := (d if long_x else w) + 0.7
+		var length := (w if long_x else d) + 0.5
+		pm.size = Vector3(span, 1.35, length)
+		roof.mesh = pm
+		roof.position = Vector3(0, 0.32 + wh + 0.62, 0)
+		roof.rotation.y = PI / 2.0 if long_x else 0.0
+		roof.material_override = env_mat(thatch.darkened(0.04 * (i % 3)))
+		h.add_child(roof)
+		var ridge := MeshInstance3D.new()   # darker ridge cap
+		var rc := BoxMesh.new()
+		rc.size = Vector3(0.28, 0.16, length + 0.04)
+		ridge.mesh = rc
+		ridge.position = Vector3(0, 0.32 + wh + 1.28, 0)
+		ridge.rotation.y = roof.rotation.y
+		ridge.material_override = env_mat(thatch.darkened(0.25))
+		h.add_child(ridge)
+		var cx := (w * 0.28) if long_x else 0.0
+		var cz := 0.0 if long_x else (d * 0.28)
+		_block(h, Vector3(0.42, 1.1, 0.42), Vector3(cx, 0.32 + wh + 0.95, cz), env_mat(stone), 0.04)
+		i += 1
 
 
 ## Grass tufts (one MultiMesh): small dark-green blades scattered on the land, fewer in the play area.

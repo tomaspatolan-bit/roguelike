@@ -2,6 +2,7 @@
   "_info": "Boss of act 1. An advance patrol beyond the brook, bowmen on the rocks to the right, Captain Kuno's camp with his guard at the back. When the Captain falls, enemy morale breaks. returnees = where enemies who fled earlier battles of the run appear (pos = centre, spread = spacing, max = how many return at most, pod = which group they join).",
   "alarm_radius": 6,
   "mode": "utok",
+  "look": "afternoon",
   "foe_hp": 1.8, "foe_dmg": 1.8,
   "name": "Camp on Raven Rock",
   "subtitle": "Captain Kuno and his band · 4 footmen, 2 spearmen, 2 bowmen, leader",
