@@ -10,17 +10,18 @@ uniform float wrap : hint_range(0.0, 1.0) = 0.45;
 uniform float ground_darken : hint_range(0.0, 1.0) = 0.0;   // darker towards the ground (fake contact shading)
 uniform float ground_height = 1.5;
 uniform float sway = 0.0;             // foliage sway amplitude (m at the top)
+uniform bool sway_from_uv = false;    // merged meshes (diorama _merge_static): sway weight per vertex in UV.x
 
 varying vec3 world_pos;
 varying float local_y;
 
 void vertex() {
 	local_y = VERTEX.y;
-	if (sway > 0.0) {
+	if (sway > 0.0 || sway_from_uv) {
 		vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-		float k = max(VERTEX.y, 0.0);
-		VERTEX.x += sin(TIME * 1.3 + wp.x * 0.7 + wp.z * 0.4) * sway * k * 0.25;
-		VERTEX.z += cos(TIME * 1.1 + wp.z * 0.6) * sway * k * 0.15;
+		float k = sway_from_uv ? UV.x : sway * max(VERTEX.y, 0.0);
+		VERTEX.x += sin(TIME * 1.3 + wp.x * 0.7 + wp.z * 0.4) * k * 0.25;
+		VERTEX.z += cos(TIME * 1.1 + wp.z * 0.6) * k * 0.15;
 	}
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }

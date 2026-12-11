@@ -553,7 +553,8 @@ func sync(u: Sim.Unit, delta: float, sim_running: bool, time_scale: float) -> vo
 			if not sim_running:
 				anim.speed_scale = 1.0 if want == idle_now else 0.0
 			elif want == _anim_walk:
-				anim.speed_scale = clampf(u.speed / _walk_ref, 0.6, 2.2) * time_scale
+				# a bigger figure (scale from the data) takes longer steps, so its walk plays slower (no sliding feet)
+				anim.speed_scale = clampf(u.speed / (_walk_ref * maxf(scale.y, 0.1)), 0.5, 2.2) * time_scale
 			else:
 				anim.speed_scale = time_scale
 

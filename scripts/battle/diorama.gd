@@ -90,6 +90,123 @@ static func build(root: Node3D, scenario: Dictionary, camera_defaults: Dictionar
 		_bank_rocks(root, look, area, river)
 	_vegetation(root, scenario, look, area, river)
 	_camp(root, scenario, look)
+	_merge_static(root)
+
+
+## Static environment pieces (trees, bushes, rocks, the bridge, tents, camp stones: every MeshInstance3D with an
+## env_mat material) merged into one mesh per shader setting (audit 11.12.2026: each piece was its own draw call,
+## ~1,400 on The River Bridge). The colour goes into the vertex colours (linear^(1/2.2), the shader raises it back
+## by 2.2, so it is exact), the sway weight of each vertex into UV.x (sway × height in the piece, as before). The
+## look does not change; the pieces must not be needed as nodes later (nothing refers to them).
+static var last_merge := {}   # {"pieces", "verts_in", "verts_out", "meshes"} of the last _merge_static (tests)
+
+
+static func _merge_static(root: Node3D) -> void:
+	var verts_in := 0
+	var buckets := {}   # key -> {"v", "n", "c", "uv", "i", "mat_args", "shadow"}
+	var done: Array[MeshInstance3D] = []
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		for ch: Node in nd.get_children():
+			stack.append(ch)
+		var mi := nd as MeshInstance3D
+		if mi == null or mi.mesh == null or not (mi.material_override is ShaderMaterial):
+			continue
+		var m := mi.material_override as ShaderMaterial
+		if m.shader != ENV_SHADER or mi.mesh.get_surface_count() != 1:
+			continue
+		var xf := mi.transform
+		var par := mi.get_parent()
+		while par != root and par is Node3D:
+			xf = (par as Node3D).transform * xf
+			par = par.get_parent()
+		if par != root:
+			continue
+		var sway := float(m.get_shader_parameter("sway"))
+		var vc := bool(m.get_shader_parameter("use_vertex_color"))
+		var gd := float(m.get_shader_parameter("ground_darken"))
+		var flat := bool(m.get_shader_parameter("flat_normals"))
+		var shadow := int(mi.cast_shadow)
+		var key := "%s|%.2f|%s|%d" % [sway > 0.0, gd, flat, shadow]
+		if not buckets.has(key):
+			buckets[key] = {"v": PackedVector3Array(), "n": PackedVector3Array(), "c": PackedColorArray(),
+				"uv": PackedVector2Array(), "i": PackedInt32Array(), "sway": sway > 0.0, "gd": gd, "flat": flat, "shadow": shadow}
+		var bk: Dictionary = buckets[key]
+		var arr := mi.mesh.surface_get_arrays(0)
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		if verts.is_empty():
+			continue
+		var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL] if arr[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+		var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR] if arr[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		var lin := (m.get_shader_parameter("albedo") as Color).srgb_to_linear()
+		var nb := xf.basis.inverse().transposed()
+		var sc := (xf.basis.x.length() + xf.basis.y.length() + xf.basis.z.length()) / 3.0
+		# packed arrays are values in GDScript: take them out, append, put them back
+		verts_in += verts.size()
+		var bv: PackedVector3Array = bk["v"]
+		var bn: PackedVector3Array = bk["n"]
+		var bc: PackedColorArray = bk["c"]
+		var buv: PackedVector2Array = bk["uv"]
+		var bi: PackedInt32Array = bk["i"]
+		var base := bv.size()
+		for k in verts.size():
+			var lv := verts[k]
+			bv.append(xf * lv)
+			bn.append((nb * norms[k]).normalized() if k < norms.size() else Vector3.UP)
+			var col := lin
+			if vc and k < cols.size():
+				col = Color(lin.r * pow(cols[k].r, 2.2), lin.g * pow(cols[k].g, 2.2), lin.b * pow(cols[k].b, 2.2))
+			bc.append(Color(pow(col.r, 1.0 / 2.2), pow(col.g, 1.0 / 2.2), pow(col.b, 1.0 / 2.2)))
+			buv.append(Vector2(sway * maxf(lv.y, 0.0) * sc, 0.0))
+		if idx.is_empty():
+			for k in verts.size():
+				bi.append(base + k)
+		else:
+			for k in idx:
+				bi.append(base + k)
+		bk["v"] = bv
+		bk["n"] = bn
+		bk["c"] = bc
+		bk["uv"] = buv
+		bk["i"] = bi
+		done.append(mi)
+	for mi in done:
+		var par := mi.get_parent()
+		par.remove_child(mi)
+		mi.free()
+		while par != root and par is Node3D and par.get_child_count() == 0 and par.get_script() == null:
+			var up := par.get_parent()
+			up.remove_child(par)
+			par.free()
+			par = up
+	var verts_out := 0
+	var meshes := 0
+	for key: String in buckets.keys():
+		var bk: Dictionary = buckets[key]
+		if (bk["v"] as PackedVector3Array).is_empty():
+			continue
+		verts_out += (bk["v"] as PackedVector3Array).size()
+		meshes += 1
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = bk["v"]
+		arrays[Mesh.ARRAY_NORMAL] = bk["n"]
+		arrays[Mesh.ARRAY_COLOR] = bk["c"]
+		arrays[Mesh.ARRAY_TEX_UV] = bk["uv"]
+		arrays[Mesh.ARRAY_INDEX] = bk["i"]
+		var am := ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var mat := env_mat(Color.WHITE, true, 0.0, float(bk["gd"]), bool(bk["flat"])).duplicate() as ShaderMaterial
+		mat.set_shader_parameter("sway_from_uv", bool(bk["sway"]))
+		var out := MeshInstance3D.new()
+		out.name = "MergedStatic"
+		out.mesh = am
+		out.material_override = mat
+		out.cast_shadow = bk["shadow"]
+		root.add_child(out)
+	last_merge = {"pieces": done.size(), "verts_in": verts_in, "verts_out": verts_out, "meshes": meshes}
 
 
 ## The diorama's extent (sim coordinates): scenario "diorama" [x0, x1, y0, y1], otherwise the camera's pan bounds

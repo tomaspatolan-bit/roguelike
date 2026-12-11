@@ -13,6 +13,7 @@ const Gallery := preload("res://scripts/sandbox/gallery.gd")
 const TacticalCamera := preload("res://scripts/battle/orbit_camera.gd")
 const BattleScript := preload("res://scripts/battle/battle.gd")
 const Sim := preload("res://scripts/sim/battle_sim.gd")
+const Diorama := preload("res://scripts/battle/diorama.gd")
 
 const MASK_SHADER := """
 shader_type spatial;
@@ -72,6 +73,7 @@ func _run() -> void:
 	await _gallery_part()
 	for look: String in ["morning", "afternoon"]:
 		await _battle_part(look)
+	_check_merge()   # after the last battlefield build (The River Bridge, afternoon)
 	report["viewport"] = [root.size.x, root.size.y]
 	report["gpu"] = RenderingServer.get_video_adapter_name()
 	if out_dir != "":
@@ -81,6 +83,16 @@ func _run() -> void:
 	print("Zpráva: ", JSON.stringify(report))
 	print("VÝSLEDEK: ", "OK" if ok else "CHYBA")
 	quit(0 if ok else 1)
+
+
+## The static environment is merged into a few meshes (audit 11.12.2026): nothing may get lost on the way (the
+## first version lost every tree, rock and the bridge and still looked like a big win in the draw call count).
+func _check_merge() -> void:
+	var lm: Dictionary = Diorama.last_merge
+	_check(int(lm.get("pieces", 0)) > 100, "sloučení prostředí: kusů %d (stromy, kameny, most)" % int(lm.get("pieces", 0)))
+	_check(int(lm.get("verts_out", -1)) == int(lm.get("verts_in", -2)) and int(lm.get("verts_out", 0)) > 0, "sloučení prostředí zachová vrcholy (%d → %d)" % [int(lm.get("verts_in", 0)), int(lm.get("verts_out", 0))])
+	report["static_merge"] = lm
+	print("Sloučení prostředí: ", JSON.stringify(lm))
 
 
 ## Every model a unit refers to must exist (the scene skips a missing weapon silently: 15.11.2026 the bow, lance and
