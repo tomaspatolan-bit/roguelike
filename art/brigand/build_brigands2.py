@@ -221,7 +221,7 @@ wb.free()
 if "OUT" in globals():
     import os
     arm = bpy.data.objects["Armature"]
-    for nm in ("SK_Brigand2", "SK_Spearman2", "SK_Bowman2", "SK_BrigandBoss2"):
+    for nm in ("SK_Brigand2", "SK_Spearman2", "SK_Bowman2"):   # SK_BrigandBoss2 is built but not exported (commanders have own models, 17.11.2026)
         export_glb([arm, bpy.data.objects[nm]], os.path.join(OUT, nm + ".glb"))     # the skeleton must be in the selection (actions)
     for nm in ("SM_Brigand2_Axe", "SM_Brigand2_Spear", "SM_Brigand2_Bow"):
         export_glb([bpy.data.objects[nm]], os.path.join(OUT, nm + ".glb"), animations=False)

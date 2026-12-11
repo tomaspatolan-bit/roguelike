@@ -19,7 +19,7 @@ CELLS = [  # name, colour, roughness, metal
 ROLES = {
     0: ("#3F64B8", "#283F7C", "#7D9BE0", "#3A5DB0"),   # House of the Wolf (default = tank blue)
     1: ("#3F64B8", "#283F7C", "#7D9BE0", "#3A5DB0"),   # tank: royal blue
-    2: ("#3C8A4C", "#245A33", "#7DBF7E", "#35804A"),   # archer: forest green
+    2: ("#27705E", "#164A3D", "#63A88F", "#23685A"),   # archer: pine green (11.12.2026: bluer and darker than the grass, was #3C8A4C)
     3: ("#EDE3C6", "#C7B994", "#FBF6E4", "#E4D9B8"),   # priest: ivory
     4: ("#D9A02C", "#98691A", "#F0C766", "#CC9426"),   # cavalier: ochre gold
     5: ("#7257A6", "#463470", "#A58FD2", "#694F9C"),   # assassin: muted violet

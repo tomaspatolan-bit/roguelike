@@ -2,6 +2,12 @@
 
 Nejnovější nahoře. Každé rozhodnutí: datum (formát DD.MM.RRRR), co, proč. Kopie je v projektu Roguelike v Claude (`claude/rozhodnuti.md`).
 
+## 11.12.2026 – Audit podle Blender skillů
+- **Lučištník má borovou zeleň `#27705E`** místo trávově zelené `#3C8A4C`. Na trávě dioramatu splýval (kontrast 2,0, odstín jen 36° od trávy), teď kontrast 2,8 a odstín 69°. Role zůstává zelená, jen modřejší a tmavší. Jezdec má kontrast s trávou 1,1, nechávám: nese ho kůň a obrys.
+- **Smazáno 16 starých modelů** (první generace postav, hladký pilot tanka a koně, starý druhý velitel). Nic je nenačítá; skripty, které je stavěly, zůstávají, kdyby bylo potřeba se k nim vrátit. `SK_Knight.glb` zůstává jako záložní model.
+- **Prostředí se slučuje do pár sítí** (1 413 → 144 vykreslení na Mostě přes řeku) a chůze se zpomaluje podle velikosti postavy.
+- Rozhodl Claude na Tomovo „jdi na to“ (Tom může vrátit). Těžký úder Kuna čeká na průchod animacemi.
+
 ## 17.11.2026 – Velitelé podle postavy
 - **Každý velitel má vlastní postavu a profil, který z ní plyne** (Tom: „rozlišíme ty bosse, klidně i hmotností, šířkou, výškou, stats“; „budeme se muset lišit hlavně v gameplayi“). Obrys má hráči napovědět, jak s velitelem bojovat, dřív než si přečte kartu. Podporuje pilíř Velíš rodu: hráč volí, kterého hrdinu na koho pošle.
 - **Hejtman Kuno je těžký:** největší, nejvíc zdraví a zbroje, pomalé silné údery, pomalý krok; odhození ho posune o třetinu a omráčení trvá poloviční dobu (přerušit chystaný Rozmach jde dál). **Pálič Vok je rychlý a křehký:** bez zbroje, nejrychlejší krok i údery, pochodeň v ruce. **Ostrostřelec Jíra je daleko:** nejdelší dostřel (11 m), silné pomalé rány, couvá od hrdiny, který se přiblíží, ale nejvýš 7 m od svého místa (pak stojí a střílí; jinak by vznikl pat). **Setník Bořivoj je zeď:** velký štít zepředu zachytí část zásahu (oblouk 110°, ×0,55), ze strany a zezadu ne; podsaditý a pomalý, těžší, kratší omráčení.
