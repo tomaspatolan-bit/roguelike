@@ -23,7 +23,7 @@ Přečti `docs/stav.md` (co se teď dělá), `docs/plan.md` (kde jsme ve stepper
 | `data/` | `docs/context/data.md`, `docs/context/simulace.md` |
 | `scripts/battle/battle.gd`, `unit_view.gd`, `battlefield.gd`, `orbit_camera.gd`, `scenes/` | `docs/context/scena-bitvy.md`, `docs/context/simulace.md` (rozhraní) |
 | `scripts/battle/battle_ui.gd` | `docs/context/ui.md`, `docs/context/scena-bitvy.md` |
-| `art/`, Blender | `docs/context/grafika.md` |
+| `art/`, Blender | `docs/context/grafika.md` (Blender skilly v `.claude/skills/`, přednost viz `BLENDER_SKILLS.md`) |
 | `scripts/run/`, `scenes/run/`, `data/akt_*.json`, `data/udalosti.json` | `docs/context/beh.md`, `docs/context/simulace.md` (rozhraní) |
 | `scripts/sandbox/`, sandbox v `battle.gd` a `run_main.gd` | `docs/context/sandbox.md`, `docs/context/simulace.md` (rozhraní) |
 | `tests/` | `docs/context/testy.md` |
