@@ -394,6 +394,19 @@ static func _terrain(root: Node3D, scenario: Dictionary, look: Dictionary, area:
 			path_x = (float(cr["x0"]) + float(cr["x1"])) / 2.0
 			gm.set_shader_parameter("path_x", path_x)
 			gm.set_shader_parameter("path_strength", float(look.get("path_strength", 0.5)))
+	var rects := PackedVector4Array()   # forest floor: x0, z0, x1, z1 in world space (up to 4)
+	for f: Dictionary in scenario.get("forests", []):
+		if rects.size() < 4:
+			rects.append(Vector4(float(f["x0"]), -float(f["y1"]), float(f["x1"]), -float(f["y0"])))
+	if not rects.is_empty():
+		while rects.size() < 4:
+			rects.append(Vector4(1e6, 1e6, 1e6, 1e6))
+		gm.set_shader_parameter("forest_rects", rects)
+		gm.set_shader_parameter("forest_n", mini(scenario.get("forests", []).size(), 4))
+		var floor_col := c(look, "ground_dark").darkened(0.36).lerp(c(look, "trunk"), 0.32)
+		if look.has("forest_floor"):
+			floor_col = c(look, "forest_floor")
+		gm.set_shader_parameter("forest_floor", floor_col)
 	for f: Dictionary in scenario.get("forests", []):
 		var fp: Array = f.get("path", [])
 		if fp.size() != 2:
@@ -763,7 +776,7 @@ static func _vegetation(root: Node3D, scenario: Dictionary, look: Dictionary, ar
 	for f: Dictionary in scenario.get("forests", []):
 		no_grow.append(Rect2(float(f["x0"]) - 0.8, float(f["y0"]) - 0.8, float(f["x1"]) - float(f["x0"]) + 1.6, float(f["y1"]) - float(f["y0"]) + 1.6))
 	for hz: Array in scenario.get("houses", []):
-		var hr := maxf(float(hz[2]), float(hz[3])) * 0.5 + 1.2
+		var hr := maxf(float(hz[2]), float(hz[3])) * 0.5 + 2.6   # cottage and its yard
 		no_grow.append(Rect2(float(hz[0]) - hr, float(hz[1]) - hr, hr * 2.0, hr * 2.0))
 	var step := 2.1
 	var y := area.position.y + 1.5
@@ -854,6 +867,39 @@ static func _forests(root: Node3D, scenario: Dictionary, look: Dictionary, river
 					continue
 				_tree(root, p, Vector2(0, _height(p, river)), look, rng, rng.randf() < 0.65)
 			yy += 1.55
+		# rim: bushes along the edge (the simulation slows units from here on), not on the trail, the river or posts
+		var bm := env_mat(c(look, "leaves", 2).lightened(0.04), false, 0.03)
+		var x0 := float(f["x0"])
+		var x1 := float(f["x1"])
+		var y0 := float(f["y0"])
+		var y1 := float(f["y1"])
+		var per := 2.0 * ((x1 - x0) + (y1 - y0))
+		var t := 0.0
+		while t < per:
+			var q: Vector2
+			if t < x1 - x0:
+				q = Vector2(x0 + t, y0)
+			elif t < (x1 - x0) + (y1 - y0):
+				q = Vector2(x1, y0 + t - (x1 - x0))
+			elif t < 2.0 * (x1 - x0) + (y1 - y0):
+				q = Vector2(x1 - (t - (x1 - x0) - (y1 - y0)), y1)
+			else:
+				q = Vector2(x0, y1 - (t - 2.0 * (x1 - x0) - (y1 - y0)))
+			t += rng.randf_range(0.8, 1.3)
+			q += Vector2(rng.randf_range(-0.25, 0.25), rng.randf_range(-0.25, 0.25))
+			if path.size() == 2 and q.x > float(path[0]) - 0.6 and q.x < float(path[1]) + 0.6:
+				continue
+			if q.y > lo - 1.2 and q.y < hi + 1.2:
+				continue
+			var near := false
+			for pq: Vector2 in posts:
+				if pq.distance_to(q) < 1.4:
+					near = true
+			if near:
+				continue
+			var hq := _height(q, river)
+			for k in rng.randi_range(2, 3):
+				_sphere(root, rng.randf_range(0.26, 0.4), Vector3(q.x + rng.randf_range(-0.3, 0.3), hq + 0.18, -(q.y + rng.randf_range(-0.3, 0.3))), bm, 7, 4)
 
 
 ## Village cottages (scenario "houses" [x, y, width, depth, rotation°]): stone plinth, whitewashed walls with a
@@ -885,6 +931,15 @@ static func _houses(root: Node3D, scenario: Dictionary, look: Dictionary, river:
 			_box(h, Vector3(0.12, wh * 0.92, 0.14), Vector3(w * 0.18 * sz, 0.32 + wh / 2.0, -sz * (d / 2.0 + 0.0)), tm)   # mid posts
 		for sx: float in [-1.0, 1.0]:
 			_box(h, Vector3(0.16, 0.14, d + 0.1), Vector3(sx * (w / 2.0 - 0.02), 0.32 + wh - 0.05, 0), tm)
+		# half-timbering on the long sides: sill and mid rail, braces from the corners (proud of the wall so they read)
+		var dark_tm := env_mat(timber.darkened(0.12))
+		for sz: float in [-1.0, 1.0]:
+			var zf := sz * (d / 2.0 + 0.04)
+			_box(h, Vector3(w + 0.04, 0.12, 0.08), Vector3(0, 0.38, zf), dark_tm)
+			_box(h, Vector3(w + 0.04, 0.1, 0.08), Vector3(0, 0.32 + wh * 0.52, zf), dark_tm)
+			for sx: float in [-1.0, 1.0]:
+				var brace := _box(h, Vector3(0.1, wh * 0.62, 0.08), Vector3(sx * (w / 2.0 - 0.38), 0.32 + wh * 0.74, zf), dark_tm)
+				brace.rotation.z = sx * 0.62
 		# door and shutters on the side towards the camera (+z local: the camera looks from low y, Godot z = -y)
 		var front := d / 2.0 + 0.03
 		_box(h, Vector3(0.62, 1.05, 0.06), Vector3(-w * 0.18, 0.32 + 0.53, front), env_mat(timber.darkened(0.2)))
@@ -900,8 +955,26 @@ static func _houses(root: Node3D, scenario: Dictionary, look: Dictionary, river:
 		roof.mesh = pm
 		roof.position = Vector3(0, 0.32 + wh + 0.62, 0)
 		roof.rotation.y = PI / 2.0 if long_x else 0.0
-		roof.material_override = env_mat(thatch.darkened(0.04 * (i % 3)))
+		var th := thatch.darkened(0.05 * (i % 3)).lerp(Color("#a8935a"), 0.15 * ((i + 1) % 2))
+		roof.material_override = env_mat(th)
 		h.add_child(roof)
+		# thatch courses: darker lines along each slope and a heavy eave band, children of a pivot turned like the roof
+		var piv := Node3D.new()
+		piv.position = roof.position
+		piv.rotation.y = roof.rotation.y
+		h.add_child(piv)
+		var hs := span / 2.0
+		var rh := 1.35
+		var ln := sqrt(hs * hs + rh * rh)
+		var course := env_mat(th.darkened(0.16))
+		var eave := env_mat(th.darkened(0.3))
+		for side: float in [-1.0, 1.0]:
+			var nrm := Vector2(side * rh, hs) / ln
+			for tt: float in [0.03, 0.36, 0.66]:
+				var px := side * hs * (1.0 - tt)
+				var py := -rh / 2.0 + rh * tt
+				var b := _box(piv, Vector3(0.16 if tt < 0.1 else 0.09, 0.07, length + 0.02), Vector3(px + nrm.x * 0.035, py + nrm.y * 0.035, 0), eave if tt < 0.1 else course)
+				b.rotation.z = atan2(rh, -side * hs)
 		var ridge := MeshInstance3D.new()   # darker ridge cap
 		var rc := BoxMesh.new()
 		rc.size = Vector3(0.28, 0.16, length + 0.04)
@@ -913,7 +986,49 @@ static func _houses(root: Node3D, scenario: Dictionary, look: Dictionary, river:
 		var cx := (w * 0.28) if long_x else 0.0
 		var cz := 0.0 if long_x else (d * 0.28)
 		_block(h, Vector3(0.42, 1.1, 0.42), Vector3(cx, 0.32 + wh + 0.95, cz), env_mat(stone), 0.04)
+		_yard(h, w, d, i, look, timber, th)
 		i += 1
+
+
+## A small yard in front of a cottage (local +z, towards the camera): wattle fence with a gate at the door, a haystack
+## or a woodpile. Decoration only.
+static func _yard(h: Node3D, w: float, d: float, i: int, look: Dictionary, timber: Color, thatch: Color) -> void:
+	var fm := env_mat(timber.lightened(0.08))
+	var z0 := d / 2.0 + 0.3
+	var depth := 1.9
+	var x0 := -w / 2.0 - 0.2
+	var x1 := w / 2.0 + 0.2
+	var gate := -w * 0.18
+	var rails := [[Vector2(x0, z0), Vector2(x0, z0 + depth)], [Vector2(x0, z0 + depth), Vector2(x1, z0 + depth)], [Vector2(x1, z0 + depth), Vector2(x1, z0)]]
+	for r: Array in rails:
+		var a: Vector2 = r[0]
+		var b: Vector2 = r[1]
+		var lenr := a.distance_to(b)
+		var n := maxi(int(lenr / 0.7), 1)
+		for k in n + 1:
+			var q := a.lerp(b, float(k) / float(n))
+			_box(h, Vector3(0.08, 0.62, 0.08), Vector3(q.x, 0.31, q.y), fm)
+		for yy: float in [0.24, 0.48]:
+			var mid := (a + b) / 2.0
+			var along_x := absf(b.x - a.x) > absf(b.y - a.y)
+			if along_x:   # front rail: leave a gate in front of the door
+				var left := minf(a.x, b.x)
+				var right := maxf(a.x, b.x)
+				var g0 := gate - 0.55
+				var g1 := gate + 0.55
+				_box(h, Vector3(g0 - left, 0.05, 0.05), Vector3((left + g0) / 2.0, yy, mid.y), fm)
+				_box(h, Vector3(right - g1, 0.05, 0.05), Vector3((g1 + right) / 2.0, yy, mid.y), fm)
+			else:
+				_box(h, Vector3(0.05, 0.05, lenr), Vector3(mid.x, yy, mid.y), fm)
+	if i % 2 == 0:   # haystack
+		var hm := env_mat(thatch.lightened(0.05))
+		_sphere(h, 0.55, Vector3(w * 0.28, 0.38, z0 + depth * 0.5), hm, 8, 5, Vector3(1.0, 1.15, 1.0))
+		_sphere(h, 0.22, Vector3(w * 0.28, 0.98, z0 + depth * 0.5), env_mat(thatch.darkened(0.2)), 6, 3)
+	else:            # woodpile against the fence
+		var lm := env_mat(timber.lightened(0.15))
+		for row in 3:
+			for k in 4 - row:
+				_box(h, Vector3(0.9, 0.16, 0.16), Vector3(w * 0.25, 0.09 + row * 0.15, z0 + depth - 0.3 - (float(k) - float(3 - row) / 2.0) * 0.17), lm)
 
 
 ## Grass tufts (one MultiMesh): small dark-green blades scattered on the land, fewer in the play area.

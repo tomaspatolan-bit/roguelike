@@ -17,6 +17,9 @@ uniform float path_width = 1.15;
 uniform float path2_strength : hint_range(0.0, 1.0) = 0.0;   // second path, only along a z range (forest trail)
 uniform float path2_x = 0.0;
 uniform vec2 path2_z = vec2(0.0, 0.0);
+uniform vec4 forest_rects[4];        // forest floor: x0, z0, x1, z1 (world)
+uniform int forest_n = 0;
+uniform vec4 forest_floor : source_color = vec4(0.30, 0.40, 0.22, 1.0);
 uniform float wrap : hint_range(0.0, 1.0) = 0.45;
 
 varying vec3 wp;
@@ -56,6 +59,15 @@ void fragment() {
 	vec3 col = mix(grass_a.rgb, grass_b.rgb, smoothstep(0.36, 0.64, n));
 	float n2 = soft(wp.xz * 0.11 + 11.0);
 	col = mix(col, grass_dark.rgb, smoothstep(0.55, 0.78, n2) * dark_amount);
+	// forest floor: darker, mossy, with a ragged edge (the simulation slows units inside the rectangle)
+	for (int k = 0; k < forest_n; k++) {
+		vec4 r = forest_rects[k];
+		vec2 dd = max(vec2(r.x, r.y) - wp.xz, wp.xz - vec2(r.z, r.w));
+		float sd = max(dd.x, dd.y) + (soft(wp.xz * 0.45 + float(k) * 4.0) - 0.5) * 0.9;
+		float fin = 1.0 - smoothstep(-0.3, 0.35, sd);
+		vec3 fl = forest_floor.rgb * (0.92 + soft(wp.xz * 0.6 + 2.0) * 0.16);
+		col = mix(col, fl, fin);
+	}
 	// worn path towards the crossing
 	float pd = abs(wp.x - (path_x + sin(wp.z * 0.21) * 0.7));
 	float pt = (1.0 - smoothstep(path_width * 0.25, path_width, pd + (soft(wp.xz * 0.35 + 5.0) - 0.5) * 0.7)) * path_strength;
