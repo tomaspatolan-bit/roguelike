@@ -79,6 +79,7 @@ signal battle_done(result: Dictionary)
 ## Sandbox: back to the main menu / to the character gallery (run_main.gd switches the screen).
 signal left
 signal gallery_requested
+signal hitlab_requested
 
 ## Sandbox (menu Sandbox, testing tool): set by run_main.gd before adding to the tree. Everything is set in the sandbox
 ## panel (sandbox_panel.gd); the settings stay for the whole session in sandbox_state (back from the gallery or menu).
@@ -1595,6 +1596,10 @@ func _sandbox_request(kind: String, arg: Variant) -> void:
 		"gallery":
 			_sandbox_save()
 			gallery_requested.emit()
+			return
+		"hitlab":
+			_sandbox_save()
+			hitlab_requested.emit()
 			return
 		"menu":
 			_sandbox_save()

@@ -11,6 +11,7 @@ const Icon := preload("res://scripts/battle/ui_icon.gd")
 const MapView := preload("res://scripts/run/map_view.gd")
 const UI := preload("res://scripts/ui/ui_theme.gd")
 const Gallery := preload("res://scripts/sandbox/gallery.gd")
+const HitLab := preload("res://scripts/sandbox/hit_lab.gd")
 const CAMP_ICONS := {"rest": "camp_rest", "train": "camp_training", "rite": "camp_rite", "feast": "camp_feast"}
 
 const INK := BattleUI.INK
@@ -36,6 +37,8 @@ func _ready() -> void:
 	layer.layer = 5
 	add_child(layer)
 	show_start()
+	if "--hitlab" in OS.get_cmdline_user_args():
+		open_hitlab.call_deferred()   # straight into the hit lab: godot --path . -- --hitlab
 
 
 func _exit_tree() -> void:
@@ -128,6 +131,7 @@ func open_sandbox() -> void:
 		_close_battle()
 		show_start())
 	battle.connect("gallery_requested", open_gallery)
+	battle.connect("hitlab_requested", open_hitlab)
 	add_child(battle)
 
 
@@ -135,6 +139,15 @@ func open_sandbox() -> void:
 func open_gallery() -> void:
 	_close_battle()
 	battle = Gallery.new()
+	battle.connect("back_pressed", open_sandbox)
+	add_child(battle)
+
+
+## Hit lab (from the sandbox): one hit over and over, tuned in isolation; back leads to the sandbox.
+func open_hitlab() -> void:
+	_hide_screen()
+	_close_battle()
+	battle = HitLab.new()
 	battle.connect("back_pressed", open_sandbox)
 	add_child(battle)
 

@@ -142,6 +142,7 @@ func _tab_battle() -> void:
 	UI.primary(r, UI.OATH, 14)
 	v.add_child(r)
 	v.add_child(_btn("Character gallery", "gallery", null, "All heroes and enemies up close: animations, weapons, look."))
+	v.add_child(_btn("Hit lab", "hitlab", null, "The tank strikes a brigand over and over: tune how a hit feels (hitstop, flash, sparks, shake, sound)."))
 	v.add_child(_btn("Main menu", "menu"))
 	v.add_child(_note("Ability, refinements, oath and passives of each hero: the menus on his card, before the start (Restart battle to change them again)."))
 

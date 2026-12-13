@@ -67,6 +67,21 @@ var _string_a: MeshInstance3D = null
 var _string_b: MeshInstance3D = null
 var _skel: Skeleton3D = null
 var _hand_r := -1
+# hit feel (data/hit_feel.json, Sandbox > Hit lab): visual only, the simulation never sees any of it
+var _freeze_t := 0.0                # hitstop: the animation stands still this much longer
+var _flash_t := 0.0                 # hit flash: how much longer, of _flash_len, in _flash_col
+var _flash_len := 0.0
+var _flash_col := Color.WHITE
+var _recoil: Recoil = null          # spine flinch on top of the animation
+var _kb_dir := Vector3.ZERO         # knockback: visual offset that slides out and returns to the simulation position
+var _kb_dist := 0.0
+var _kb_t := -1.0
+var _lunge_t := -1.0                # attack with a known contact time: the step in peaks when the blade lands
+var _lunge_contact := 0.2
+var _lunge_dist := 0.0
+var _weapon: Node3D = null          # main weapon model (the slash trail runs along its blade)
+var _blade := Vector2.ZERO          # blade along the weapon's Y axis: x = guard end, y = tip (weapon space)
+var _death_push := Vector3.ZERO     # direction and strength of the fall (the last blow); zero = backwards from the facing
 const STRING_PLANE := 0.2    # how close to the bow plane the right hand must be to draw the string (m)
 const STRING_DRAW_MAX := 0.75   # farther than full draw: the hand is away (after release), the string is straight
 
@@ -175,9 +190,12 @@ func _build_knight(u: Sim.Unit) -> void:
 		if anim.has_animation(_anim_idle):
 			anim.play(_anim_idle)
 			anim.seek(randf() * anim.current_animation_length, true)
+	_setup_recoil()
 	var wm := String(u.base.get("weapon_model", ""))
 	if wm != "" and ResourceLoader.exists(wm):
 		var w := _attach_weapon_model(wm, String(u.base.get("weapon_bone", "hand_r")), u.base.get("weapon_grip", {}))
+		_weapon = w
+		_measure_blade()
 		var bs: Dictionary = u.base.get("bow_string", {})
 		if w != null and not bs.is_empty():
 			_setup_bow_string(w, bs)
@@ -455,6 +473,182 @@ func oneshot_playing() -> bool:
 	return _oneshot_t > 0.0
 
 
+# ---------------------------------------------------------------- hit feel (visual only)
+
+## Spine flinch on top of whatever the animation does: the upper body bends away from the blow and springs back.
+## Runs after the AnimationPlayer as a skeleton modifier, so it works with every animation.
+class Recoil extends SkeletonModifier3D:
+	var bones: Array = []        # [bone index, weight]
+	var axis := Vector3.RIGHT    # rotation axis in skeleton space
+	var amount := 0.0            # peak angle (radians)
+	var t := 99.0                # time since the kick
+	const RISE := 0.045          # time to the peak
+
+	func kick(ax: Vector3, deg: float) -> void:
+		if ax.length() < 0.001:
+			return
+		axis = ax.normalized()
+		amount = deg_to_rad(deg)
+		t = 0.0
+
+	func advance(dt: float) -> void:
+		t += dt
+
+	## Angle now: fast rise to the peak, then a soft return with a small overshoot.
+	func angle() -> float:
+		if t > 0.6:
+			return 0.0
+		var x := t / RISE
+		return amount * x * exp(1.0 - x) * (1.0 if x < 3.0 else cos((x - 3.0) * 0.5))
+
+	func _process_modification_with_delta(_delta: float) -> void:
+		var a := angle()
+		if absf(a) < 0.0005:
+			return
+		var sk := get_skeleton()
+		if sk == null:
+			return
+		for bw: Array in bones:
+			var b: int = bw[0]
+			var par := sk.get_bone_parent(b)
+			var local := axis
+			if par >= 0:
+				local = (sk.get_bone_global_pose(par).basis.inverse() * axis)
+			if local.length() < 0.001:
+				continue
+			var q := Quaternion(local.normalized(), a * float(bw[1]))
+			sk.set_bone_pose_rotation(b, q * sk.get_bone_pose_rotation(b))
+
+
+func _setup_recoil() -> void:
+	var skels := _figure.find_children("*", "Skeleton3D", true, false)
+	if skels.is_empty():
+		return
+	var sk := skels[0] as Skeleton3D
+	var r := Recoil.new()
+	for bw: Array in [["spine_01", 0.3], ["spine_02", 0.35], ["spine_03", 0.3], ["neck_01", 0.2], ["head", 0.35]]:
+		var i := sk.find_bone(String(bw[0]))
+		if i >= 0:
+			r.bones.append([i, float(bw[1])])
+	if r.bones.is_empty():
+		return
+	r.name = "HitRecoil"
+	sk.add_child(r)
+	_recoil = r
+
+
+## Blade of the main weapon along its Y axis (weapon space): from the guard to the tip, for the slash trail.
+func _measure_blade() -> void:
+	if _weapon == null:
+		return
+	var lo := INF
+	var hi := -INF
+	for n in _weapon.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		var tr := mi.transform
+		var p := mi.get_parent()
+		while p != null and p != _weapon:
+			tr = (p as Node3D).transform * tr if p is Node3D else tr
+			p = p.get_parent()
+		var bb := tr * mi.get_aabb()
+		lo = minf(lo, bb.position.y)
+		hi = maxf(hi, bb.end.y)
+	if hi > lo:
+		_blade = Vector2(lo, hi)
+
+
+## Two points on the blade in world space [inner, tip]; `from` = where the inner point sits (0 guard, 1 tip).
+## Empty when the unit has no weapon model.
+func blade_points(from: float = 0.35) -> Array:
+	if _weapon == null or not _weapon.is_inside_tree() or _blade == Vector2.ZERO:
+		return []
+	var gt := _weapon.global_transform
+	return [gt * Vector3(0, lerpf(_blade.x, _blade.y, from), 0), gt * Vector3(0, _blade.y, 0)]
+
+
+## Attack whose blade lands `contact` s after the start: plays it and steps in so the step peaks at the contact.
+func play_attack(a_name: String, time_scale: float, contact: float, lunge: float) -> void:
+	if anim == null or not anim.has_animation(a_name):
+		a_name = _anim_attack
+	_play_once(a_name, time_scale)
+	_fight_t = 3.0
+	_lunge_t = 0.0
+	_lunge_contact = maxf(contact, 0.05)
+	_lunge_dist = lunge
+
+
+## Name of the attack animation from the data (lab default).
+func attack_name() -> String:
+	return _anim_attack
+
+
+## Hit reaction animation by name, started `from` s in (so the frozen hitstop pose is already jolted).
+func play_reaction(a_name: String, time_scale: float, from: float = 0.0) -> void:
+	if a_name == "" or anim == null or not anim.has_animation(a_name) or _dead_played:
+		return
+	anim.play(a_name, 0.03)
+	anim.seek(clampf(from, 0.0, anim.get_animation(a_name).length), true)
+	anim.speed_scale = maxf(time_scale, 0.01)
+	_oneshot_t = anim.get_animation(a_name).length - from
+	_fight_t = 3.0
+
+
+## Hitstop: the animation stands still for `t` s of battle time.
+func freeze(t: float) -> void:
+	_freeze_t = maxf(_freeze_t, t)
+
+
+func flash_hit(t: float, col: Color = Color(1, 1, 1, 0.9)) -> void:
+	if t <= 0.0:
+		return
+	_flash_t = t
+	_flash_len = t
+	_flash_col = col
+
+
+## Upper body bends away from the blow (dir = world direction of the blow, deg = peak angle).
+func recoil(dir: Vector3, deg: float) -> void:
+	if _recoil == null or deg <= 0.0 or _figure == null:
+		return
+	var d := Vector3(dir.x, 0.0, dir.z).normalized()
+	var world_axis := Vector3.UP.cross(d)
+	var sk := _recoil.get_skeleton()
+	if sk == null or not sk.is_inside_tree():
+		return
+	_recoil.kick(sk.global_transform.basis.orthonormalized().inverse() * world_axis, deg)
+
+
+## Visual knockback: slides `dist` m along the blow and returns to where the simulation keeps the unit.
+func knock(dir: Vector3, dist: float) -> void:
+	if dist <= 0.0:
+		return
+	_kb_dir = Vector3(dir.x, 0.0, dir.z).normalized()
+	_kb_dist = dist
+	_kb_t = 0.0
+
+
+## The fall (ragdoll) goes along the last blow: dir = world direction, power ≈ m/s of the upper body.
+func set_death_push(dir: Vector3, power: float) -> void:
+	var d := Vector3(dir.x, 0.0, dir.z).normalized()
+	_death_push = d * (power / 3.5)
+
+
+## Step in: rises to 1 at the contact, then returns.
+static func _lunge_env(t: float, contact: float) -> float:
+	if t <= contact:
+		var x := t / contact
+		return x * x * (3.0 - 2.0 * x)
+	return maxf(0.0, 1.0 - (t - contact) / 0.3) ** 2
+
+
+## Knockback: out in 0.07 s, back over ~0.8 s.
+static func _kb_env(t: float) -> float:
+	if t < 0.07:
+		var x := t / 0.07
+		return 1.0 - (1.0 - x) * (1.0 - x)
+	return exp(-(t - 0.07) / 0.22)
+
+
 func _build_foe(u: Sim.Unit) -> void:
 	if _foe_mats.is_empty():
 		_foe_mats["dark"] = Field.mat(Color("#2b2d31"), 0.8)
@@ -488,12 +682,29 @@ func sync(u: Sim.Unit, delta: float, sim_running: bool, time_scale: float) -> vo
 	visible = not u.fled
 	if u.fled or _ragdoll:
 		return   # the ragdoll is already driven by physics
+	var ts := delta * time_scale if sim_running else 0.0   # battle time of this frame (stands in a pause)
+	var frozen := _freeze_t > 0.0
+	_freeze_t = maxf(0.0, _freeze_t - ts)
 	var lunge := 0.0
-	if u.atk > 0.0:
+	if _lunge_t >= 0.0:
+		if not frozen:
+			_lunge_t += ts
+		lunge = _lunge_dist * _lunge_env(_lunge_t, _lunge_contact)
+		if _lunge_t > _lunge_contact + 0.35:
+			_lunge_t = -1.0
+	elif u.atk > 0.0:
 		lunge = sin(u.atk / 0.25 * PI) * 0.3
 	var p := u.pos + u.face * lunge
 	position = Field.to_world(p, Diorama.ground_y(p) if look_lighting else 0.0)
+	if _kb_t >= 0.0:
+		if not frozen:
+			_kb_t += ts
+		position += _kb_dir * _kb_dist * _kb_env(_kb_t)
+		if _kb_t > 1.2:
+			_kb_t = -1.0
 	rotation.y = yaw_for(u.face)
+	if _recoil != null:
+		_recoil.advance(0.0 if frozen else ts)
 	if _contact != null:
 		_contact.visible = u.alive()
 
@@ -534,12 +745,13 @@ func sync(u: Sim.Unit, delta: float, sim_running: bool, time_scale: float) -> vo
 					_hits += 1
 					var block := _anim_block != "" and anim.has_animation(_anim_block) and _hits % 2 == 0
 					_play_once(_anim_block if block else _anim_hit, time_scale)
-			_oneshot_t -= delta * time_scale
+			if not frozen:
+				_oneshot_t -= delta * time_scale
 			_fight_t -= delta * time_scale
 		_prev_atk = u.atk
 		_prev_hit = u.hit
 		if _oneshot_t > 0.0:
-			if not sim_running:
+			if not sim_running or frozen:
 				anim.speed_scale = 0.0
 			else:
 				anim.speed_scale = time_scale
@@ -557,10 +769,17 @@ func sync(u: Sim.Unit, delta: float, sim_running: bool, time_scale: float) -> vo
 				anim.speed_scale = clampf(u.speed / (_walk_ref * maxf(scale.y, 0.1)), 0.5, 2.2) * time_scale
 			else:
 				anim.speed_scale = time_scale
+			if frozen:
+				anim.speed_scale = 0.0
 
 	_heal_flash = maxf(0.0, _heal_flash - delta)
+	_flash_t = maxf(0.0, _flash_t - ts)
 	if palette_mat != null:
-		if u.hit > 0.0:
+		if _flash_t > 0.0:
+			# hit flash: full for the first half, then fades
+			var k := clampf(_flash_t / maxf(_flash_len, 0.001) * 2.0, 0.0, 1.0)
+			palette_mat.set_shader_parameter("flash", Color(_flash_col.r, _flash_col.g, _flash_col.b, _flash_col.a * k))
+		elif u.hit > 0.0:
 			palette_mat.set_shader_parameter("flash", Color(1.0, 0.25, 0.2, 0.45))
 		elif _heal_flash > 0.0:
 			palette_mat.set_shader_parameter("flash", Color(0.4, 1.0, 0.5, _heal_flash))
@@ -575,6 +794,10 @@ func sync(u: Sim.Unit, delta: float, sim_running: bool, time_scale: float) -> vo
 ## An enemy without a model (blocky figure) falls as one rigid body. When that is not possible, the death animation stays.
 func _start_ragdoll(u: Sim.Unit) -> void:
 	var push := Vector3(-u.face.x, 0.0, u.face.y)   # backwards from the direction he faced (towards the enemy)
+	if _death_push != Vector3.ZERO:
+		push = _death_push   # the last blow knows where it came from (hit feel)
+	if _recoil != null:
+		_recoil.active = false
 	if _figure != null:
 		_ragdoll = _knight_ragdoll(push)
 		if _mount_anim != null and _mount_anim.has_animation(_mount_names["death"]):

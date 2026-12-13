@@ -1,0 +1,19 @@
+{
+	"_doc": "Hit feel (visual only, never rules): what one melee hit looks and sounds like. Tuned in Sandbox > Hit lab, Save writes this file. Times in seconds of battle time, distances in metres, angles in degrees.",
+	"contact": {
+		"_doc": "When the blade lands, seconds from the start of the attack animation (measured from the hand speed in the GLB).",
+		"A_Tank_UAL_Attack": 0.22,
+		"A_Tank_UAL_Attack_B": 0.23,
+		"A_Knight_Attack_Slash": 0.5,
+		"A_Knight_Attack_Stab": 0.25
+	},
+	"tiers": {
+		"normal": {"hitstop": 0.06, "flash": 0.07, "reaction": "A_Tank_UAL_Hit", "reaction_from": 0.03, "recoil": 9.0, "knockback": 0.12, "sparks": 10, "blood": 4, "stain": 0.0, "shake": 0.0, "slowmo": 0.0},
+		"heavy": {"hitstop": 0.11, "flash": 0.09, "reaction": "A_Tank_UAL_Knockback", "reaction_from": 0.05, "recoil": 16.0, "knockback": 0.45, "sparks": 22, "blood": 9, "stain": 0.35, "shake": 0.22, "slowmo": 0.0},
+		"kill": {"hitstop": 0.15, "flash": 0.1, "reaction": "", "reaction_from": 0.0, "recoil": 0.0, "knockback": 0.0, "sparks": 30, "blood": 16, "stain": 0.6, "shake": 0.4, "slowmo": 0.0, "ragdoll_push": 6.0}
+	},
+	"lunge": 0.28,
+	"trail": {"life": 0.14, "width_from": 0.35, "color": "#fff4dc", "alpha": 0.75, "before": 0.09, "after": 0.05},
+	"shake": {"max_offset": 0.35, "max_roll": 1.2, "decay": 2.2, "freq": 26.0},
+	"sound": {"volume_db": -4.0, "whoosh": true}
+}
