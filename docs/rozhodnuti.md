@@ -6,6 +6,8 @@ Nejnovější nahoře. Každé rozhodnutí: datum (formát DD.MM.RRRR), co, pro�
 - **Zásah má vrstvy, které jdou zvlášť vypnout a ladit:** hitstop, flash, reakce, cuknutí páteře, knockback, výpad do kontaktu, stopa čepele, jiskry, krev a skvrna, shake, zvuk. Tři úrovně (normální, silný, smrt), čísla v `data/hit_feel.json`. Tom: „cílem je cítit ten útok na straně uživatele, než že se jen provede útok a odeberou HP“.
 - **Ladí se odděleně v Sandboxu (Hit lab) na tankovi,** pak se totéž zapne v bitvě (Tom: „oddělil bych to v sandboxu, abychom si to mohli perma přehrávat dokola“). Je to jen obraz a zvuk, pravidla boje se nemění.
 - **V bitvě bude hierarchie:** shake a výrazné efekty jen u silných zásahů a smrti, ne u každé rány, jinak je bojiště s 15–25 jednotkami nečitelné. Zásahy do hrdinů dostanou víc než nepřítel do nepřítele.
+- **Rána má místo** (Tom: reakce „barebones“, ragdoll „zmrazený“): podle čepele se pozná zóna (hlava, trup, paže, nohy) a ta řídí reakci, cuknutí té části a u silného zásahu krátký částečný ragdoll jen zasažené části (zbytek hraje animaci, pak se vrátí). Při smrti tělo povolí hned a vede ho zasažená část. Běžný zásah zůstává procedurální (levné pro 20 jednotek), fyzika jen u silných zásahů a smrti.
+- **Tank seká v řadě A → B → C** (UAL 2), třetí úder je silný; zatím jen v Hit labu, v bitvě až se sladěním kontaktu.
 - Zjištěno: simulace ubere zdraví ve chvíli, kdy útok začne, čepel dopadne až o 0,2–0,5 s později; v bitvě se to musí sladit, než tam efekty zapneme.
 
 ## 11.12.2026 – Audit podle Blender skillů
