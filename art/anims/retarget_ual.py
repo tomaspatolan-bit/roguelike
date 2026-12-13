@@ -28,6 +28,11 @@ CLIPS = {   # our action: (library action, loop)
     "A_Tank_UAL_Dash": ("Shield_Dash", False),
     "A_Tank_UAL_Knockback": ("Hit_Knockback", False),
     "A_Tank_UAL_Jog": ("Jog_Fwd_Loop", True),               # the tank moves at 2.2 m/s: a walk loop would slide
+    # hit feel (13.12.2026): attack chain A -> B -> C with recoveries, a hit to the head
+    "A_Tank_UAL_Attack_C": ("Sword_Regular_C", False),
+    "A_Tank_UAL_Attack_A_Rec": ("Sword_Regular_A_Rec", False),
+    "A_Tank_UAL_Attack_B_Rec": ("Sword_Regular_B_Rec", False),
+    "A_Tank_UAL_HitHead": ("Hit_Head", False),
 }
 ONLY = globals().get("ONLY")   # optional list of our action names: retarget just these
 if ONLY:
