@@ -16,9 +16,12 @@ Testovací nástroj pro Toma a Clauda (08.11.2026): vyzkoušet cokoli z bitvy be
 7. **Nastavení drží celé sezení** (`battle.gd` `sandbox_state`: mapa, vzhled, znamení, vlastnosti, typ pouta, `setup`), i přes galerii a hlavní menu.
 8. **Galerie** používá stejný `UnitView` jako bitva (co je vidět v galerii, ukáže i bitva): všichni hrdinové a všichni nepřátelé z dat na Mostě přes řeku, volná kamera (pravé nebo prostřední tlačítko otáčí, kolečko přibližuje, WASD posouvá), animace pro jednoho nebo všechny (`play_kind`, ragdoll přes `hp = 0`), opakování, rychlost, denní doba, obrys. Chybějící animace vypíše (`missing`). Přepínač „Library animations (tank)“: vypnutý přepne jednotky s `anims_own` na naše animace (`UnitView.use_anims`). Stromy, keře a kameny kolem řady skryje (`_clear_props`), aby nezakrývaly kameru zblízka.
 
+9. **Hit lab** (`scripts/sandbox/hit_lab.gd`, 13.12.2026): tank proti jednomu nepříteli na Mostě přes řeku, švih pořád dokola. Simulace se nekrokuje (jako v galerii), lab jen hraje animace a volá `HitFx`. Vrstvy pocitu zásahu jdou vypnout, čísla úrovně (normal, heavy, kill) jsou slidery, **Save zapíše `data/hit_feel.json`** (v exportované hře `user://hit_feel.json`). Zpomalení = `Engine.time_scale` (zpomalí i ragdoll a částice), při odchodu se vrací na 1. Kill: nepřítel padne po hitstopu po směru rány a za 2,6 s se objeví nový. Spuštění rovnou: `godot --path . -- --hitlab`.
+
 ## Rozhraní
 - `battle.gd`: `sandbox` (nastaví `run_main` před přidáním), signály `left` (hlavní menu) a `gallery_requested`, `sb_panel`, `_sandbox_request(druh, arg)`, `_sandbox_spawn_at(bod_na_obrazovce)`, `_rebuild_field()`.
 - Druhy požadavků: `scenario`, `look` ("", `off`, `noon`, `dawn`, `dusk`), `restart`, `gallery`, `menu`, `hp` [třída, podíl], `stat` [třída, vlastnost, podíl], `relic` [klíč, zapnuto], `bond_type`, `combo`, `bond_add` [a, b, typ, úroveň], `bond_remove` třída, `no_foes`, `spawn_mode` [zapnuto, typ, počet], `kill`, `morale`, `switch` [klíč, zapnuto], `heal`, `refill`, `speed`.
+- `hit_lab.gd`: signál `back_pressed`, `strike()`, `set_speed`, `set_paused`, `set_camera` (`battle`, `close`, `side`), `reset`, `save`, `reload`, `mode` (`cycle`, `normal`, `heavy`, `kill`), `attack_anim`, `strikes_back`, `loop`, `interval`, `fx`, `tank_view`, `foe_view`, `strikes`. `battle.gd` požadavek `hitlab` → signál `hitlab_requested` → `run_main.open_hitlab`.
 - `gallery.gd`: signál `back_pressed`, `_play(druh)`, `view_row`, `view_game`, `view_close`, `who`, `order`, `missing`.
 - `unit_view.gd`: `play_kind(druh, rychlost)`, `oneshot_playing()`.
 
@@ -28,5 +31,6 @@ Testovací nástroj pro Toma a Clauda (08.11.2026): vyzkoušet cokoli z bitvy be
 - Dlouhé položky v `OptionButton` (názvy komb) rozšiřují panel: `fit_to_longest_item = false`, `clip_text`.
 
 ## Historie významných změn
+- 13.12.2026: Hit lab (Tom: „oddělil bych to v sandboxu, abychom si to mohli perma přehrávat dokola“).
 - 08.11.2026: galerie přepíná knihovní a naše animace tanka, skrývá rekvizity kolem řady.
 - 08.11.2026: sandbox a galerie postav (Tom: „sandbox, kde bych udělal úplně vše, i komba, schopnosti, abychom mohli vychytat edge casy“).

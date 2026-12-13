@@ -32,12 +32,15 @@ Zobrazit simulaci a předat jí příkazy hráče. Žádná pravidla hry.
 
 19. **Sandbox** (`sandbox = true` z `run_main`): bitva s panelem `scripts/sandbox/sandbox_panel.gd`, bez výcviku; levé tlačítko při zapnutém přidávání nepřátel místo výběru přidá nepřátele. Viz `docs/context/sandbox.md`.
 
+21. **Pocit zásahu** (`scripts/battle/hit_fx.gd`, `data/hit_feel.json`, 13.12.2026) je jen obraz a zvuk, simulace o něm neví. `HitFx.attack(view, animace, rychlost)` spustí útok s výpadem, který vrcholí v okamžiku kontaktu (`contact` v datech, změřený z rychlosti ruky v GLB), a načasuje stopu čepele a švihnutí; `HitFx.impact(útočník, cíl, úroveň, rychlost, kill, blok)` udělá zásah: hitstop obou, flash, reakční animace, cuknutí páteře (`UnitView.Recoil`, modifikátor kostry po animaci), knockback (pohled se vysune a vrátí na pozici ze simulace), jiskry a krev po směru švihu, skvrna na zemi (zůstává), shake kamery (`shake_offset`), generovaný zvuk. `UnitView`: `play_attack`, `play_reaction`, `freeze`, `flash_hit`, `recoil`, `knock`, `set_death_push` (ragdoll padne po směru poslední rány), `blade_points`. **Zatím jen v Hit labu;** bitva útoky dál spouští podle `u.atk` a zásah podle `u.hit` (simulace ubere zdraví hned na začátku švihu, kontakt je o ~0,2 s později, sladění je další krok).
+
 ## Úskalí
 - Proměnná s typem `Node3D` nezná metody skriptu: použij typ skriptu (`var v := UnitView.new()`).
 - Víceřádkové lambdy jako argumenty funkce raději ulož nejdřív do proměnné.
 - Limity testů počítej v čase bitvy, ne ve snímcích (monitor může mít 144 Hz).
 
 ## Historie významných změn
+- 13.12.2026: pocit zásahu (`hit_fx.gd`, `data/hit_feel.json`) a nové metody `UnitView` pro Hit lab; bitva zatím beze změny.
 - 12.12.2026: zem lesa a lem keřů (čitelná hranice zpomalení), detaily chalup a dvorky.
 - 11.12.2026: les a domy v dioramatu; Brod a les (ráno), Lesní ves (odpoledne, `diorama` [-20, 20, -20, 30], aby ostrov nesl domy i řeku) a Závěrečná bitva (odpoledne) přešly na dioráma. Všechny mapy mají teď nový vzhled.
 - 14.11.2026: vizuální prototyp fáze 2. `UnitView`: hrdina s `"palette": "v2"` dostane paletu v2; na mapách dioráma (a u modelů v2 vždy) shader `art/chars/character.gdshader` a obrys jako `next_pass`; pod jednotkou kontaktní stín (`_add_contact_shade`); výška jednotky z `Diorama.ground_y` (terén, paluba mostu), simulace zůstává plochá. Animace z dat `anims`: `stance` = klid v boji (3 s po posledním úderu daném nebo přijatém, při zámku Nikdy neustoupí a při Výzvě), `block` = každý druhý zásah místo `hit`; `walk_speed` = rychlost (m/s), při které smyčka chůze hraje 1× (tank má poklus z knihovny 2,7 m/s, aby při 2,2 m/s neklouzal; výchozí 2,4); `ability_anims` = animace podle klíče schopnosti (`play_ability(speed, key)`), jinak `anims.ability`. Vše jen obraz, časování boje se nemění.

@@ -9,6 +9,12 @@ Nejnovější nahoře. Každé rozhodnutí: datum (formát DD.MM.RRRR), co, pro�
 - **Les a domy jsou součást dioramatu.** Brod a les, Lesní ves a Závěrečná bitva přešly na nový vzhled (ráno, odpoledne, odpoledne). Domy Lesní vsi jsou dál jen dekorace, simulace o nich neví (jako dřív).
 - Rozhodl Claude na Tomovo „jdi na to“ (Tom může vrátit). Těžký úder Kuna čeká na průchod animacemi.
 
+## 13.12.2026 – Pocit zásahu se ladí v Hit labu
+- **Zásah má vrstvy, které jdou zvlášť vypnout a ladit:** hitstop, flash, reakce, cuknutí páteře, knockback, výpad do kontaktu, stopa čepele, jiskry, krev a skvrna, shake, zvuk. Tři úrovně (normální, silný, smrt), čísla v `data/hit_feel.json`. Tom: „cílem je cítit ten útok na straně uživatele, než že se jen provede útok a odeberou HP“.
+- **Ladí se odděleně v Sandboxu (Hit lab) na tankovi,** pak se totéž zapne v bitvě (Tom: „oddělil bych to v sandboxu, abychom si to mohli perma přehrávat dokola“). Je to jen obraz a zvuk, pravidla boje se nemění.
+- **V bitvě bude hierarchie:** shake a výrazné efekty jen u silných zásahů a smrti, ne u každé rány, jinak je bojiště s 15–25 jednotkami nečitelné. Zásahy do hrdinů dostanou víc než nepřítel do nepřítele.
+- Zjištěno: simulace ubere zdraví ve chvíli, kdy útok začne, čepel dopadne až o 0,2–0,5 s později; v bitvě se to musí sladit, než tam efekty zapneme.
+
 ## 17.11.2026 – Velitelé podle postavy
 - **Každý velitel má vlastní postavu a profil, který z ní plyne** (Tom: „rozlišíme ty bosse, klidně i hmotností, šířkou, výškou, stats“; „budeme se muset lišit hlavně v gameplayi“). Obrys má hráči napovědět, jak s velitelem bojovat, dřív než si přečte kartu. Podporuje pilíř Velíš rodu: hráč volí, kterého hrdinu na koho pošle.
 - **Hejtman Kuno je těžký:** největší, nejvíc zdraví a zbroje, pomalé silné údery, pomalý krok; odhození ho posune o třetinu a omráčení trvá poloviční dobu (přerušit chystaný Rozmach jde dál). **Pálič Vok je rychlý a křehký:** bez zbroje, nejrychlejší krok i údery, pochodeň v ruce. **Ostrostřelec Jíra je daleko:** nejdelší dostřel (11 m), silné pomalé rány, couvá od hrdiny, který se přiblíží, ale nejvýš 7 m od svého místa (pak stojí a střílí; jinak by vznikl pat). **Setník Bořivoj je zeď:** velký štít zepředu zachytí část zásahu (oblouk 110°, ×0,55), ze strany a zezadu ne; podsaditý a pomalý, těžší, kratší omráčení.

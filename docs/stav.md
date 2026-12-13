@@ -1,14 +1,16 @@
 # Stav projektu
 
-Aktualizováno: 15.11.2026
+Aktualizováno: 13.12.2026
 
 ## Aktuální cíl
+**13.12.2026: pocit zásahu (hit feel) na tankovi.** Hit lab v Sandboxu: tank seká lapka dokola, vrstvy pocitu zásahu jdou vypnout a ladit, Save zapíše `data/hit_feel.json`. Další krok po Tomově vyladění: sladit kontakt čepele se zásahem v bitvě (simulace teď ubere zdraví na začátku švihu) a zapnout efekty v bitvě s hierarchií (normální zásah střídmě, silný a smrt výrazněji, zásahy do hrdinů víc než nepřítel do nepřítele).
 **14.11.2026: vizuální prototyp (fáze 2 vizuálního směru, krok 2.0v).** Hra se jmenuje Oathline. Podle dokumentu „Oathline – vizuální audit a stylový průvodce“ je postavený nový tank a přepracovaný Most přes řeku jako měřítko pro další postavy a mapy. Čeká se na Tomovo vyhodnocení prototypu a rozhodnutí, jestli další postavy vznikají interně, nebo externě. Dokud nerozhodne, nezačíná fáze 3 (sjednocení vykreslování všech map, další třídy).
 **07.11.2026:** návrh powerupů uzavřen (dokument „Odměny a jádro běhu – návrh“, artefakt „Stavitel oddílu“): čtyři vrstvy schopností, vlastnosti hrdinů, osobní přísahy a přísahy rodu, pouta rostoucí vítězstvími a komba na Q/E. Kroky 2.3a–2.3d hotové (2.3d: výměna schopností, zušlechtění, všech 15 komb, stránka rodu). Vzhled UI Royal Court Enamel je ve hře (Figma → kód, morálka nepřítele v liště, linie nástupců). Krok 2.3 je hotový (2.3e znamení rodu a balanc běhu). Teď: zkouška stylu (2.0s): prostředí dioráma, lapkové, sandbox a **pilot hladkých modelů na tankovi a koni** (08.11.2026) hotové; čeká se na Tomovo rozhodnutí, jestli styl dotáhneme sami, nebo zadáme hrdiny a animace externě.
 **Rozhodnuto 30.10.2026:** styl jako Bad North; polish až po bráně (jádro boje, odměny s vazbami, playtest mimo nás), pak vertical slice prvního aktu. Teď: zkouška stylu (2.0s) a odměny s vazbami (2.3, 2.4).
 **Fáze 2: jeden celý run.** Hotová mapa aktu 1 (2.1): menu Nový běh → mapa Hraběcího lesa (7 pater, bitvy, elity, události, tábory, boss Hejtman Kuno). Hotové všechny tři typy bitev (útok, střet, obrana s Lesní vsí) a animace boje hrdinů. Hotové rozkazy pro hrdiny (2.2c). Další: karta stage a volitelné úkoly (2.2). Otevřené: playtest s hráčem mimo nás (1.8).
 
 ## Hotovo
+- **Hit lab** (13.12.2026, větev `hit-feel`): Sandbox → Hit lab (nebo `godot --path . -- --hitlab`). Tank proti lapkovi (cíl jde změnit na jakéhokoli nepřítele), úder dokola v cyklu normal, normal, heavy … kill. Vrstvy: hitstop, flash, reakční animace, cuknutí páteře (modifikátor kostry nad animací), knockback, výpad do kontaktu, stopa čepele, jiskry a krev po směru švihu, skvrna na zemi, shake kamery, zvuk (zatím generovaný v kódu). Čísla každé úrovně na sliderech, zpomalení 0,1–1×, pauza, kamera bitevní / zblízka / z boku, lapka může vracet údery (každý druhý do štítu). Kontakt čepele změřený z animací: sek tanka 0,22 s, sek lapka 0,5 s. Kill: lapka padne po hitstopu po směru rány. Test `hit_lab_shots.gd` prošel, snímky `godot_shots\hitlab4`.
 - **Čitelný les a detailnější ves** (12.12.2026, větev `blender-skilly`): les má tmavou zem a lem keřů, takže je vidět, kde zpomaluje; chalupy mají hrázděné stěny, řady došků a dvorky s plotem, senem nebo dřívím. Snímky `godot_shots\mapy3`, `mapy4`.
 - **Všechny mapy v novém vzhledu** (11.12.2026, větev `blender-skilly`): dioráma umí les (husté stromy s volnou pěšinou) a chalupy (podezdívka, bílé zdi s trámy, doškové střechy, komín). Brod a les (ráno), Lesní ves a Závěrečná bitva (odpoledne) přešly ze zástupného vzhledu. Snímky `godot_shots\mapy2` a `mapy_testy`.
 - **Barva lučištníka a úklid modelů** (11.12.2026, větev `blender-skilly`): lučištník má borovou zeleň `#27705E` (líp čitelný na trávě, kontrast 2,0 → 2,8); smazáno 16 nepoužívaných starých modelů.
@@ -71,6 +73,7 @@ Aktualizováno: 15.11.2026
 - Žádný zvuk.
 
 ## Čeká na Toma
+- **Vyladit zásah v Hit labu** (13.12.2026, Sandbox → Hit lab, Save): co z vrstev chceš, síla každé úrovně, jestli krev a skvrny (styl Bad North je má), jestli bílý flash, nebo jemnější. Zvuk je zástupný. Pak sladím kontakt v bitvě a zapnu to tam.
 - **Prohlédnout nové třídy** (15.11.2026, Sandbox → Character gallery): kněz, lučištník, asasín, jezdec s koněm.
 - **Vyhodnotit vizuální prototyp** (14.11.2026, snímky `godot_shots\proto`, ve hře Sandbox → Character gallery a bitva Most přes řeku): sedí tank jako měřítko pro další hrdiny (silueta, modrá, materiály, animace se štítem)? Sedí Most přes řeku jako měřítko pro mapy (louka, břeh, most, světlo ráno a odpoledne)? **Rozhodnout: další postavy interně stavebnicí, nebo zadat externě** podle stylového průvodce.
 - **Animace z knihovny** (08.11.2026): Tom vybere zdroj pro test na tankovi (klid, chůze, sek, zásah): Quaternius UAL 1+2 (CC0, část zdarma, stáhne Claude), Mixamo (zdarma, účet Adobe, stáhne Tom), Rokoko (zdarma po registraci), případně GameDev Hero meč a štít pro UE5 kostru (2,79 $). Kůň zůstává na vlastních animacích. Test pak v galerii vedle současných animací.
