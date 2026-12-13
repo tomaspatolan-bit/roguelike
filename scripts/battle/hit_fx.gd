@@ -307,9 +307,7 @@ func _sparks(point: Vector3, dir: Vector3, n: int) -> void:
 	c.add_point(Vector2(1, 0))
 	p.scale_amount_curve = c
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(p)
-	p.global_position = point
-	p.emitting = true
+	_emit(p, point)
 	_later(0.6, p.queue_free)
 
 
@@ -330,10 +328,18 @@ func _blood(point: Vector3, dir: Vector3, n: int) -> void:
 	p.scale_amount_min = 0.5
 	p.scale_amount_max = 1.4
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_emit(p, point)
+	_later(1.0, p.queue_free)
+
+
+## CPUParticles3D emit on entering the tree (emitting is on by default): placed first, then one burst there.
+func _emit(p: CPUParticles3D, point: Vector3) -> void:
+	p.emitting = false
+	p.top_level = true
+	p.position = point
 	add_child(p)
 	p.global_position = point
-	p.emitting = true
-	_later(1.0, p.queue_free)
+	p.restart()
 
 
 ## Dark wet patch on the ground that stays (the field remembers the fight). size = diameter in metres.
