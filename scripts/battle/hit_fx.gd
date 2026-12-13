@@ -286,6 +286,9 @@ func _draw_trails(delta: float) -> void:
 	var any := false
 	for i in range(_trails.size() - 1, -1, -1):
 		var e: Array = _trails[i]
+		if not is_instance_valid(e[0]):
+			_trails.remove_at(i)   # the view is gone (sandbox restart, a new battle)
+			continue
 		var v: UnitView = e[0]
 		var samples: Array = e[2]
 		for s: Array in samples:

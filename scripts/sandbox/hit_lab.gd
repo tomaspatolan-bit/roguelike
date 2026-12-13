@@ -17,7 +17,8 @@ signal back_pressed
 const SCENARIO := "most_pres_reku"
 const TANK_POS := Vector2(0.0, -3.2)
 const FOE_GAP := 1.45                      # distance of the brigand from the tank (m), within the tank's reach
-const MODES := [["cycle", "Cycle: normal, normal, heavy … kill"], ["normal", "Normal only"], ["heavy", "Heavy only"], ["kill", "Kill only"]]
+const MODES := [["cycle", "Cycle: normal, normal, heavy … kill"], ["normal", "Normal only"], ["heavy", "Heavy only"], ["knockdown", "Knockdown (lies, stars, gets up)"], ["kill", "Kill only"]]
+const DOWN_TIME := 1.8                     # knockdown in the lab: as long as a Charge with Crushing Charge
 const CYCLE := ["normal", "normal", "heavy", "normal", "normal", "heavy", "kill"]
 const SPEEDS := [0.1, 0.25, 0.5, 1.0]
 const REACTIONS := ["zone", "", "A_Tank_UAL_Hit", "A_Tank_UAL_HitHead", "A_Knight_Hit", "A_Tank_UAL_Knockback"]
@@ -112,6 +113,7 @@ func _build_world() -> void:
 	tu.home = TANK_POS
 	tu.face = Vector2(0, 1)
 	tank_view = UnitView.new()
+	tank_view.event_driven = true   # as in battle: reactions with priorities, lying down from down_t
 	tank_view.setup(tu)
 	add_child(tank_view)
 	_spawn_foe()
@@ -139,6 +141,7 @@ func _spawn_foe() -> void:
 	fu.face = Vector2(0, -1)
 	sim.events.clear()
 	foe_view = UnitView.new()
+	foe_view.event_driven = true
 	foe_view.setup(fu)
 	add_child(foe_view)
 	_foe_dead = false
@@ -159,6 +162,10 @@ func _process(delta: float) -> void:
 				_next = interval
 				strike()
 	var tu := sim.by_id(tank_id)
+	if foe_view != null and not paused:
+		var fu := sim.by_id(foe_id)
+		fu.down_t = maxf(0.0, fu.down_t - delta)   # the simulation is not stepped: the lab counts the knockdown down
+		fu.stun_t = maxf(0.0, fu.stun_t - delta)
 	tank_view.sync(tu, delta, not paused, 1.0)
 	if foe_view != null:
 		foe_view.sync(sim.by_id(foe_id), delta, not paused, 1.0)
@@ -204,12 +211,19 @@ func strike() -> void:
 		_next = interval + 0.9   # the big blow gets its follow-through before the chain starts again
 	last = "%s (%s, contact %.2f s)" % [tier_name, a_name, c]
 	_update_info()
-	var t := fx.tier(tier_name)
+	var knock := tier_name == "knockdown"
+	var t := fx.tier("heavy" if knock else tier_name)
+	if knock:
+		_next = maxf(_next, DOWN_TIME + 0.8)   # lets him get up before the next blow
 	_later(c, func() -> void:
 		if foe_view == null or _foe_dead:
 			return
 		var kill := tier_name == "kill"
 		fx.impact(tank_view, foe_view, t, 1.0, kill)
+		if knock:
+			var fu := sim.by_id(foe_id)
+			fu.down_t = DOWN_TIME
+			fu.stun_t = DOWN_TIME
 		last += " · " + fx.last_zone
 		_update_info()
 		if kill:
