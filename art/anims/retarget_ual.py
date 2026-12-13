@@ -33,6 +33,7 @@ CLIPS = {   # our action: (library action, loop)
     "A_Tank_UAL_Attack_A_Rec": ("Sword_Regular_A_Rec", False),
     "A_Tank_UAL_Attack_B_Rec": ("Sword_Regular_B_Rec", False),
     "A_Tank_UAL_HitHead": ("Hit_Head", False),
+    "A_Tank_UAL_GetUp": ("LayToIdle", False),                # knocked down: getting up from the ground
 }
 ONLY = globals().get("ONLY")   # optional list of our action names: retarget just these
 if ONLY:
