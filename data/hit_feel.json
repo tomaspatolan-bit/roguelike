@@ -5,8 +5,12 @@
 		"A_Tank_UAL_Attack": 0.22,
 		"A_Tank_UAL_Attack_B": 0.25,
 		"A_Knight_Attack_Slash": 0.5,
-		"A_Knight_Attack_Stab": 0.25,
-		"A_Tank_UAL_Attack_C": 0.65
+		"A_Knight_Attack_Stab": 0.13,
+		"A_Tank_UAL_Attack_C": 0.65,
+		"A_Assassin_Attack": 0.2,
+		"A_Cavalier_Attack": 0.22,
+		"A_Cleric_Attack": 0.25,
+		"A_Archer_Shoot": 0.37
 	},
 	"tiers": {
 		"normal": {
@@ -23,7 +27,8 @@
 			"slowmo": 0.0,
 			"phys_push": 0.0,
 			"phys_hold": 0.06,
-			"phys_back": 0.3
+			"phys_back": 0.3,
+			"level": 1
 		},
 		"heavy": {
 			"hitstop": 0.11,
@@ -39,7 +44,8 @@
 			"slowmo": 0.0,
 			"phys_push": 3.5,
 			"phys_hold": 0.1,
-			"phys_back": 0.4
+			"phys_back": 0.4,
+			"level": 2
 		},
 		"kill": {
 			"hitstop": 0.15,
@@ -56,7 +62,26 @@
 			"ragdoll_push": 6.0,
 			"phys_push": 0.0,
 			"phys_hold": 0.0,
-			"phys_back": 0.0
+			"phys_back": 0.0,
+			"level": 3
+		},
+		"ranged": {
+			"level": 1,
+			"hitstop": 0.0,
+			"flash": 0.05,
+			"reaction": "zone",
+			"reaction_from": 0.03,
+			"recoil": 8.0,
+			"knockback": 0.05,
+			"sparks": 0,
+			"blood": 3,
+			"stain": 0.0,
+			"shake": 0.0,
+			"slowmo": 0.0,
+			"phys_push": 0.0,
+			"phys_hold": 0.0,
+			"phys_back": 0.0,
+			"ragdoll_push": 3.0
 		}
 	},
 	"lunge": 0.2,
@@ -109,5 +134,13 @@
 			},
 			"heavy_at": 3
 		}
+	},
+	"battle": {
+		"_doc": "Hierarchy in battle: what a blow gets depends on who is in it. shake_needs_hero = camera shake only when a hero strikes or is struck; foe_kill_shake = shake of a kill of a common enemy (× the kill tier); hero_struck_scale = how much of the tier's recoil and knockback a struck hero gets (control stays with the player).",
+		"shake_needs_hero": true,
+		"foe_kill_shake": 0.4,
+		"commander_kill_shake": 1.0,
+		"hero_death_shake": 1.2,
+		"hero_struck_scale": 0.7
 	}
 }

@@ -110,9 +110,16 @@ func contact_time(view: UnitView, a_name: String) -> float:
 
 
 ## Attack starts: the attacker steps in to the contact, the trail and the whoosh are timed by it.
-func attack(att: UnitView, a_name: String, time_scale: float, recover: String = "") -> float:
-	var c := contact_time(att, a_name)
-	att.play_attack(a_name, time_scale, c, float(cfg.get("lunge", 0.2)) if on["lunge"] else 0.0, recover)
+## windup > 0 (battle): the simulation lands the blow after `windup` s, so the animation is sped up or slowed down
+## (rate = its contact / windup) for its blade to land exactly then. Returns the contact time in battle seconds.
+func attack(att: UnitView, a_name: String, time_scale: float, recover: String = "", windup: float = -1.0) -> float:
+	var anim_c := contact_time(att, a_name)
+	var c := anim_c
+	var rate := 1.0
+	if windup > 0.0:
+		rate = clampf(anim_c / windup, 0.4, 2.5)
+		c = windup
+	att.play_attack(a_name, time_scale, c, float(cfg.get("lunge", 0.2)) if on["lunge"] else 0.0, recover, rate)
 	var tr: Dictionary = cfg.get("trail", {})
 	if on["trail"]:
 		var before := float(tr.get("before", 0.09))
@@ -124,11 +131,11 @@ func attack(att: UnitView, a_name: String, time_scale: float, recover: String = 
 
 
 ## The blade lands. kill: the target falls (the owner sets it dead after this call; the push is set here).
-func impact(att: UnitView, tg: UnitView, t: Dictionary, time_scale: float, kill: bool = false, blocked: bool = false) -> void:
+func impact(att: UnitView, tg: UnitView, t: Dictionary, time_scale: float, kill: bool = false, blocked: bool = false, zone_hint: String = "") -> void:
 	var dir := tg.global_position - att.global_position
 	dir.y = 0.0
 	dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
-	var zone := zone_override
+	var zone := zone_override if zone_hint == "" else zone_hint
 	if zone == "random":
 		zone = ZONES[randi() % ZONES.size()]
 	elif zone == "":
@@ -150,14 +157,19 @@ func impact(att: UnitView, tg: UnitView, t: Dictionary, time_scale: float, kill:
 	if on["flash"]:
 		var fa := float(cfg.get("flash_alpha", 0.85))
 		tg.flash_hit(float(t.get("flash", 0.0)), Color(1, 1, 1, fa) if not blocked else Color(1.0, 0.92, 0.7, fa * 0.6))
+	var down := tg.is_down()
 	if kill:
 		tg.set_death_push(dir, float(t.get("ragdoll_push", 6.0)), zone)
+	elif down:
+		# lying on the ground: only the struck part twitches (no reaction, no push)
+		if on["recoil"]:
+			tg.recoil(dir, float(t.get("recoil", 0.0)) * 0.6, zone)
 	else:
 		if on["reaction"]:
 			var r := String(t.get("reaction", ""))
 			if r == "zone":
 				r = String((cfg.get("zone_reaction", {}) as Dictionary).get(zone, "A_Tank_UAL_Hit"))
-			tg.play_reaction(r, time_scale, float(t.get("reaction_from", 0.0)))
+			tg.play_reaction(r, time_scale, float(t.get("reaction_from", 0.0)), int(t.get("level", 1)))
 		if on["recoil"]:
 			var zm := float((cfg.get("zone_recoil", {}) as Dictionary).get(zone, 1.0))
 			tg.recoil(dir, float(t.get("recoil", 0.0)) * zm * (0.5 if blocked else 1.0), zone)

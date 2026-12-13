@@ -7,6 +7,7 @@ const Field := preload("res://scripts/battle/battlefield.gd")
 const UnitView := preload("res://scripts/battle/unit_view.gd")
 const BattleUI := preload("res://scripts/battle/battle_ui.gd")
 const OrbitCamera := preload("res://scripts/battle/orbit_camera.gd")
+const HitFx := preload("res://scripts/battle/hit_fx.gd")
 const SandboxPanel := preload("res://scripts/sandbox/sandbox_panel.gd")
 
 const STEP := 1.0 / 60.0
@@ -35,6 +36,7 @@ var paused := false        # automatic pause or an open dialog
 var log_lines: Array = []
 
 var cam: Camera3D
+var fx: HitFx                # hit feel: blows from the simulation's swing and strike events (data/hit_feel.json)
 var ui: BattleUI
 var views: Dictionary = {}
 var projectile_views: Dictionary = {}
@@ -126,6 +128,9 @@ func _ready() -> void:
 	cam = OrbitCamera.new()
 	add_child(cam)
 	cam.make_current()
+	fx = HitFx.new()
+	fx.name = "HitFx"
+	add_child(fx)
 	_configure_camera()
 	_outline = Field.Diorama.attach_outline(cam)
 	_outline.visible = data["scenario"].has("look")
@@ -514,6 +519,7 @@ func _new_sim() -> void:
 	ui.clear_hp_bars()
 	for u in sim.units:
 		var v := UnitView.new()
+		v.event_driven = true
 		v.setup(u)
 		add_child(v)
 		views[u.id] = v
@@ -1169,8 +1175,14 @@ func _process(delta: float) -> void:
 			steps += 1
 		_flush_events()
 
+	fx.time_scale = speed
+	PhysicsServer3D.set_active(running or phase == Phase.OVER)   # the fallen stop falling in a pause
 	for u in sim.units:
 		(views[u.id] as UnitView).sync(u, delta, running, speed)
+	var sh := fx.shake_offset(delta if running else 0.0)
+	var so: Vector2 = sh[0]
+	cam.h_offset = so.x
+	cam.v_offset = so.y
 	_sync_projectiles()
 	_sync_markers()
 
@@ -1192,8 +1204,18 @@ func _process(delta: float) -> void:
 
 func _flush_events() -> void:
 	var relog := false
+	var struck := {}
 	for ev in sim.events:
 		match String(ev["type"]):
+			"swing":
+				_swing_fx(ev)
+			"strike":
+				struck[String(ev["target"])] = true
+				_strike_fx(ev)
+			"stagger":
+				var sv: UnitView = views.get(String(ev["id"]))
+				if sv != null and not struck.has(String(ev["id"])):
+					sv.stagger(speed)
 			"log":
 				log_lines.append(ev)
 				relog = true
@@ -1202,6 +1224,7 @@ func _flush_events() -> void:
 				var nu := sim.by_id(String(ev["id"]))
 				if nu != null and not views.has(nu.id):
 					var nv := UnitView.new()
+					nv.event_driven = true
 					nv.setup(nu)
 					add_child(nv)
 					views[nu.id] = nv
@@ -1239,6 +1262,70 @@ func _flush_events() -> void:
 	sim.events.clear()
 	if relog:
 		_refresh_panel()
+
+
+## A blow starts: the attack animation (the unit's chain step from hit_feel `chains`) fitted to the windup.
+func _swing_fx(ev: Dictionary) -> void:
+	var v: UnitView = views.get(String(ev["id"]))
+	var u := sim.by_id(String(ev["id"]))
+	if v == null or u == null:
+		return
+	var a_name := v.attack_name()
+	var recover := ""
+	var ch := fx.chain(u.key)
+	var attacks: Array = ch.get("attacks", [])
+	if not attacks.is_empty():
+		a_name = String(attacks[int(ev.get("step", 0)) % attacks.size()])
+		recover = String((ch.get("recover", {}) as Dictionary).get(a_name, ""))
+	fx.attack(v, a_name, speed, recover, float(ev.get("windup", -1.0)))
+
+
+## A blow lands: its tier by what it did (kill, heavy or knockdown, a shot, a normal blow), scaled by who is in it
+## (hierarchy in data/hit_feel.json `battle`: shake only around heroes, kills of common enemies softer, a struck
+## hero keeps control). The tank catches every other blow from the front on the raised shield.
+func _strike_fx(ev: Dictionary) -> void:
+	var av: UnitView = views.get(String(ev["id"]))
+	var tv: UnitView = views.get(String(ev["target"]))
+	var att := sim.by_id(String(ev["id"]))
+	var tg := sim.by_id(String(ev["target"]))
+	if av == null or tv == null or att == null or tg == null:
+		return
+	var ranged := bool(ev.get("ranged", false))
+	var kill := bool(ev.get("kill", false))
+	var name := "kill" if kill else ("ranged" if ranged else ("heavy" if bool(ev.get("heavy", false)) or bool(ev.get("knock", false)) else "normal"))
+	var t: Dictionary = fx.tier(name).duplicate()
+	var b: Dictionary = fx.cfg.get("battle", {})
+	var hero_in := att.side == Sim.SIDE_KNIGHT or tg.side == Sim.SIDE_KNIGHT
+	var shake := float(t.get("shake", 0.0))
+	if kill:
+		if tg.side == Sim.SIDE_KNIGHT:
+			shake = float(b.get("hero_death_shake", 1.0)) * maxf(shake, 0.3)
+		elif tg.leader or tg.skill != "":
+			shake *= float(b.get("commander_kill_shake", 1.0))
+		else:
+			shake *= float(b.get("foe_kill_shake", 0.5))
+		if ranged:
+			t["hitstop"] = 0.0
+			t["ragdoll_push"] = float(fx.tier("ranged").get("ragdoll_push", 3.0))
+	elif bool(b.get("shake_needs_hero", true)) and not hero_in:
+		shake = 0.0
+	t["shake"] = shake
+	if tg.side == Sim.SIDE_KNIGHT and not kill:
+		var k := float(b.get("hero_struck_scale", 0.7))
+		for key: String in ["recoil", "knockback", "phys_push"]:
+			t[key] = float(t.get(key, 0.0)) * k
+	var blocked := false
+	var blk := String(tv.get("_anim_block"))
+	if not kill and not ranged and blk != "" and (att.pos - tg.pos).normalized().dot(tg.face) > 0.5:
+		tv.set("_hits", int(tv.get("_hits")) + 1)
+		blocked = int(tv.get("_hits")) % 2 == 0
+		if blocked:
+			t["reaction"] = blk
+			t["reaction_from"] = 0.0
+	var zone_hint := ""
+	if ranged:
+		zone_hint = "head" if randf() < 0.2 else "torso"
+	fx.impact(av, tv, t, speed, kill, blocked, zone_hint)
 
 
 ## Projectile from a model (the shooter's projectile_model, GLB with the tip along Y): the node points along -Z like look_at.
@@ -1691,3 +1778,7 @@ func _sandbox_spawn_at(screen_pos: Vector2) -> void:
 	if missed > 0:
 		ui.flash_hint("%d not placed: enemies cannot stand in the water." % missed)
 	_refresh_panel()
+
+
+func _exit_tree() -> void:
+	PhysicsServer3D.set_active(true)

@@ -83,6 +83,20 @@ var _weapon: Node3D = null          # main weapon model (the slash trail runs al
 var _blade := Vector2.ZERO          # blade along the weapon's Y axis: x = guard end, y = tip (weapon space)
 var _death_push := Vector3.ZERO     # direction and strength of the fall (the last blow); zero = backwards from the facing
 var _recover_after := ""           # attack chain: animation that follows when the attack ends
+var _rate := 1.0                    # speed of the one-shot animation on top of the battle speed
+var _clock := 0.0                   # battle time seen by this view (reaction priorities)
+var _attack_until := -1.0
+var _react_until := -1.0
+var _react_level := 0
+var _last_react := -99.0
+var _last_impact := -99.0           # last hit shown by HitFx (a plain u.hit then adds nothing)
+var _walking := false
+var _down := false                  # lying on the ground (knockdown from the simulation)
+var _getting_up := false
+var _stars: Node3D = null
+const REACT_BUDGET := 0.4
+## Driven by simulation events (swing, strike): the battle with hit feel. Off = the old triggers from u.atk and u.hit.
+var event_driven := false
 var _death_zone := "torso"          # where the last blow landed (that part leads the fall)
 var _phys: PhysicalBoneSimulator3D = null   # physical bones: partial ragdoll in a hit, full ragdoll in death
 var _phys_bones: Dictionary = {}    # bone name -> PhysicalBone3D
@@ -428,13 +442,15 @@ func _attach_weapon(kind: String) -> void:
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
-## One-shot animation (attack, hit, ability); when it ends, idle or walk resumes.
-func _play_once(a_name: String, time_scale: float) -> void:
+## One-shot animation (attack, hit, ability); when it ends, idle or walk resumes. rate = its own speed on top of the
+## battle speed (an attack fitted to the simulation's windup).
+func _play_once(a_name: String, time_scale: float, rate: float = 1.0) -> void:
 	if anim == null or not anim.has_animation(a_name) or _dead_played:
 		return
+	_rate = maxf(rate, 0.05)
 	anim.play(a_name, 0.06)
-	anim.speed_scale = maxf(time_scale, 0.01)
-	_oneshot_t = anim.get_animation(a_name).length
+	anim.speed_scale = maxf(time_scale * _rate, 0.01)
+	_oneshot_t = anim.get_animation(a_name).length / _rate
 
 
 ## Hero ability (called by the scene on the ability event).
@@ -599,10 +615,11 @@ func blade_points(from: float = 0.35) -> Array:
 
 ## Attack whose blade lands `contact` s after the start: plays it and steps in so the step peaks at the contact.
 ## recover = animation that brings the blade back to guard when the attack ends (attack chains), "" = none.
-func play_attack(a_name: String, time_scale: float, contact: float, lunge: float, recover: String = "") -> void:
+func play_attack(a_name: String, time_scale: float, contact: float, lunge: float, recover: String = "", rate: float = 1.0) -> void:
 	if anim == null or not anim.has_animation(a_name):
 		a_name = _anim_attack
-	_play_once(a_name, time_scale)
+	_play_once(a_name, time_scale, rate)
+	_attack_until = _clock + _oneshot_t   # an attack under way is not cut by a hit reaction
 	_recover_after = recover if anim != null and anim.has_animation(recover) else ""
 	_fight_t = 3.0
 	_lunge_t = 0.0
@@ -616,14 +633,27 @@ func attack_name() -> String:
 
 
 ## Hit reaction animation by name, started `from` s in (so the frozen hitstop pose is already jolted).
-func play_reaction(a_name: String, time_scale: float, from: float = 0.0) -> void:
+func play_reaction(a_name: String, time_scale: float, from: float = 0.0, level: int = 1) -> void:
 	if a_name == "" or anim == null or not anim.has_animation(a_name) or _dead_played:
 		return
+	_last_impact = _clock
+	# priority: an attack under way, lying down or a stronger reaction still playing are not cut; light reactions at
+	# most one per REACT_BUDGET s (the others show only as flash and recoil); none while walking (feet would slide)
+	if _down or _clock < _attack_until or _walking:
+		return
+	if _clock < _react_until and level < _react_level:
+		return
+	if level <= 1 and _clock - _last_react < REACT_BUDGET:
+		return
+	_last_react = _clock
+	_react_level = level
 	_recover_after = ""
+	_rate = 1.0
 	anim.play(a_name, 0.03)
 	anim.seek(clampf(from, 0.0, anim.get_animation(a_name).length), true)
 	anim.speed_scale = maxf(time_scale, 0.01)
 	_oneshot_t = anim.get_animation(a_name).length - from
+	_react_until = _clock + _oneshot_t
 	_fight_t = 3.0
 
 
@@ -852,6 +882,8 @@ func sync(u: Sim.Unit, delta: float, sim_running: bool, time_scale: float) -> vo
 	if u.fled or _ragdoll:
 		return   # the ragdoll is already driven by physics
 	var ts := delta * time_scale if sim_running else 0.0   # battle time of this frame (stands in a pause)
+	_clock += ts
+	_walking = u.moving
 	var frozen := _freeze_t > 0.0
 	_freeze_t = maxf(0.0, _freeze_t - ts)
 	var lunge := 0.0
@@ -861,7 +893,7 @@ func sync(u: Sim.Unit, delta: float, sim_running: bool, time_scale: float) -> vo
 		lunge = _lunge_dist * _lunge_env(_lunge_t, _lunge_contact)
 		if _lunge_t > _lunge_contact + 0.35:
 			_lunge_t = -1.0
-	elif u.atk > 0.0:
+	elif u.atk > 0.0 and not event_driven:
 		lunge = sin(u.atk / 0.25 * PI) * 0.3
 	var p := u.pos + u.face * lunge
 	position = Field.to_world(p, Diorama.ground_y(p) if look_lighting else 0.0)
@@ -902,9 +934,19 @@ func sync(u: Sim.Unit, delta: float, sim_running: bool, time_scale: float) -> vo
 		return
 
 	_sync_mount(u, delta, sim_running, time_scale)
+	_sync_stars(u, delta)
+	if anim != null and event_driven:
+		_sync_down(u, time_scale)
+		# a hit HitFx did not show (abilities, fire): a light reaction within the budget
+		if sim_running and u.hit > _prev_hit + 0.01 and _clock - _last_impact > 0.15:
+			_fight_t = 3.0
+			if _recoil != null:
+				_recoil.kick(Vector3.RIGHT, 6.0, "torso")
+			play_reaction(_anim_hit, time_scale, 0.03, 1)
+			_last_impact = _clock
 	if anim != null:
 		# one-shot animations: attack (triggered by u.atk), hit (triggered by u.hit, only when not attacking)
-		if sim_running:
+		if sim_running and not event_driven:
 			if u.atk > _prev_atk + 0.01:
 				_play_once(_anim_attack, time_scale)
 				_fight_t = 3.0
@@ -915,6 +957,7 @@ func sync(u: Sim.Unit, delta: float, sim_running: bool, time_scale: float) -> vo
 					_hits += 1
 					var block := _anim_block != "" and anim.has_animation(_anim_block) and _hits % 2 == 0
 					_play_once(_anim_block if block else _anim_hit, time_scale)
+		if sim_running:
 			if not frozen:
 				_oneshot_t -= delta * time_scale
 				if _oneshot_t <= 0.0 and _recover_after != "":
@@ -928,7 +971,7 @@ func sync(u: Sim.Unit, delta: float, sim_running: bool, time_scale: float) -> vo
 			if not sim_running or frozen:
 				anim.speed_scale = 0.0
 			else:
-				anim.speed_scale = time_scale
+				anim.speed_scale = time_scale * _rate
 		else:
 			var idle_now := _anim_idle
 			if _anim_stance != "" and (_fight_t > 0.0 or u.locked or u.taunt_t > 0.0) and anim.has_animation(_anim_stance):
@@ -962,6 +1005,97 @@ func sync(u: Sim.Unit, delta: float, sim_running: bool, time_scale: float) -> vo
 	else:
 		var sc := 1.08 if u.hit > 0.0 else 1.0
 		body.scale = Vector3.ONE * sc
+
+
+## Knocked down (the simulation's down_t): falls with the knockback animation and lies on its last frame, gets up
+## (A_Tank_UAL_GetUp, sped up to fit) so he stands when the simulation lets him act again.
+const ANIM_DOWN := "A_Tank_UAL_Knockback"
+const ANIM_GETUP := "A_Tank_UAL_GetUp"
+const GETUP_START := 0.9    # s before the end of lying down when the getting up starts
+
+
+func _sync_down(u: Sim.Unit, time_scale: float) -> void:
+	if u.down_t > 0.0 and not _down:
+		_down = true
+		_getting_up = false
+		_recover_after = ""
+		_attack_until = -1.0
+		_lunge_t = -1.0
+		if anim.has_animation(ANIM_DOWN):
+			_rate = 1.0
+			anim.play(ANIM_DOWN, 0.05)
+			anim.speed_scale = time_scale
+			_oneshot_t = 999.0   # lies on the last frame until the getting up
+	elif _down and not _getting_up and u.down_t <= GETUP_START:
+		_getting_up = true
+		if anim.has_animation(ANIM_GETUP):
+			var length := anim.get_animation(ANIM_GETUP).length
+			_play_once(ANIM_GETUP, time_scale, length / maxf(u.down_t, 0.3))
+		else:
+			_oneshot_t = 0.0
+	if _down and u.down_t <= 0.0:
+		_down = false
+		_getting_up = false
+		_react_until = -1.0
+
+
+## Stunned (not lying or lying): stars circle above the head.
+func _sync_stars(u: Sim.Unit, delta: float) -> void:
+	var on := u.stun_t > 0.2 and u.alive()
+	if not on:
+		if _stars != null:
+			_stars.visible = false
+		return
+	if _stars == null:
+		_stars = _make_stars()
+		add_child(_stars)
+	_stars.visible = true
+	var lying := _down and not _getting_up
+	_stars.position = Vector3(0, (0.55 if lying else 2.05), 0)
+	_stars.rotate_y(delta * 4.0)
+
+
+static var _star_mat: StandardMaterial3D = null
+
+
+func _make_stars() -> Node3D:
+	if _star_mat == null:
+		_star_mat = StandardMaterial3D.new()
+		_star_mat.albedo_color = Color("#ffe27a")
+		_star_mat.emission_enabled = true
+		_star_mat.emission = Color("#ffcf3d")
+		_star_mat.emission_energy_multiplier = 1.6
+		_star_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var root := Node3D.new()
+	root.name = "Stars"
+	var star := PrismMesh.new()
+	star.size = Vector3(0.14, 0.14, 0.04)
+	for i in 3:
+		var a := TAU * float(i) / 3.0
+		for flip in 2:   # two prisms, one upside down = a six-pointed star
+			var mi := MeshInstance3D.new()
+			mi.mesh = star
+			mi.material_override = _star_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.position = Vector3(cos(a) * 0.32, 0.0, sin(a) * 0.32)
+			mi.rotation = Vector3(0.0, -a, PI if flip == 1 else 0.0)
+			root.add_child(mi)
+	return root
+
+
+## Staggered without a blow of its own shown (a rider thrown in the saddle, a heavy commander): a strong flinch.
+func stagger(time_scale: float) -> void:
+	if _recoil != null:
+		_recoil.kick(Vector3.RIGHT, 18.0, "torso")
+	play_reaction(_anim_hit, time_scale, 0.0, 2)
+	if _mount_anim != null and _mount_anim.has_animation(_mount_names["hit"]):
+		_mount_hit_t = _mount_anim.get_animation(_mount_names["hit"]).length
+		_mount_anim.play(_mount_names["hit"], 0.05)
+
+
+## Is the unit lying on the ground (for hits on the downed)?
+func is_down() -> bool:
+	return _down
 
 
 ## Death as a ragdoll: the hero gets physics bones and falls according to where the blow came from.

@@ -3622,6 +3622,7 @@ func step(dt: float) -> void:
 			var src := by_id(p.from_id)
 			_hurt(src, tg, p.dmg)
 			p.done = true
+			events.append({"type": "strike", "id": p.from_id, "target": tg.id, "heavy": false, "kill": not tg.alive(), "knock": false, "ranged": true})
 			var pr := _pas(src, "probodnuti")
 			if not pr.is_empty():
 				var others: Array[Unit] = []

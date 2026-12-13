@@ -53,6 +53,7 @@ func _init() -> void:
 	_test_pods(brod)
 	_test_sandbox(data)
 	_test_commanders(data)
+	_test_blows(data)
 
 	if failures.is_empty():
 		print("OK: všechny testy prošly")
@@ -623,14 +624,14 @@ func _test_spears_and_traits(data: Dictionary) -> void:
 	var jezdec := s.by_id("jezdec")
 	var tank := s.by_id("tank")
 	_check(spear.key == "kopinik" and is_equal_approx(spear.vs_mounted, 2.0) and jezdec.mounted and not tank.mounted, "kopiník má bonus proti jízdě, jezdec je jízda")
-	var h0 := jezdec.hp
+	# the blow lands after its windup: compare the damage it carries (multiplier fixed at the swing)
 	spear.t = 0.0
 	s._attack(spear, jezdec)
-	var hit_j := h0 - jezdec.hp
+	var hit_j := spear.dmg * spear.strike_m * (1.0 - jezdec.armor)
 	spear.t = 0.0
-	var t0 := tank.hp
+	spear.strike_t = -1.0
 	s._attack(spear, tank)
-	var hit_t := t0 - tank.hp
+	var hit_t := spear.dmg * spear.strike_m * (1.0 - tank.armor)
 	_check(hit_j > hit_t * 1.5, "kopiník zraní jezdce víc než tanka (%.1f vs %.1f)" % [hit_j, hit_t])
 	# alive remain a spearman (Fanatic), a brigand with Coward and one bowman (5 of 8 losses, threshold 0.6)
 	s.scenario["enemy_morale"]["break_losses"] = 0.6
@@ -1546,4 +1547,63 @@ func _test_commanders(data: Dictionary) -> void:
 		tank.pos = mk.pos + Vector2(0, 2.0)   # the hero keeps pressing him
 		s._foe_shoot_or_walk(mk, tank, 1.0 / 30.0)
 	_check(mk.pos.distance_to(start) > 2.0 and mk.pos.distance_to(mk.home) <= lim + 2.5, "Ostrostřelec ustupuje (%.1f m) a nejvýš do %.0f m od postu" % [mk.pos.distance_to(start), lim])
+
+
+## Blows (decision 13.12.2026): damage lands at the contact after the windup, a blow at a target that left misses,
+## the third blow of the tank's chain is heavy and staggers, knockdown lays down (a rider only staggers), the first
+## exchange of a pair alternates, the hero archer backs away from a melee enemy.
+func _test_blows(data: Dictionary) -> void:
+	var s := _lab(data, {})
+	var tank := s.by_id("tank")
+	var f := _foe_at(s, 0, tank.pos + Vector2(0, 1.2))
+	f.dmg = 0.0
+	tank.t = 0.0
+	var h0 := f.hp
+	s._attack(tank, f)
+	_check(is_equal_approx(f.hp, h0) and tank.strike_t > 0.0, "úder: při nápřahu zdraví ještě neubere")
+	_steps(s, 0.4)
+	_check(f.hp < h0, "úder: dopadne po nápřahu (%.0f → %.0f)" % [h0, f.hp])
+	tank.t = 0.0
+	tank.strike_t = -1.0
+	s._attack(tank, f)
+	f.pos += Vector2(0, 6)
+	var h1 := f.hp
+	_steps(s, 0.4)
+	_check(is_equal_approx(f.hp, h1), "úder: cíl odešel z dosahu, rána propadne")
+	f.pos -= Vector2(0, 6)
+	# the chain: the third blow in a row is heavy and staggers the target out of its windup
+	tank.chain_i = 0
+	tank.last_swing_t = s.t
+	var heavy := false
+	for i in 3:
+		tank.t = 0.0
+		tank.strike_t = -1.0
+		s._attack(tank, f)
+		heavy = tank.strike_heavy
+	_check(heavy and tank.chain_step == 2, "řada: třetí úder tanka je silný")
+	f.strike_t = 0.3
+	s._land(tank, f.id, 1.0, true, 0.0)
+	_check(f.strike_t < 0.0 and f.t >= 0.5 - 0.001, "řada: silný úder zapotácí (cíl ztratí nápřah)")
+	# knockdown: lies (in stun); a rider stays in the saddle
+	s._knockdown(f, 1.5)
+	_check(f.down_t > 1.0 and f.stun_t >= f.down_t, "knockdown: nepřítel leží a je omráčený")
+	var j := s.by_id("jezdec")
+	s._knockdown(j, 1.5)
+	_check(j.down_t <= 0.0 and j.stun_t <= 0.0, "knockdown: jezdec zůstává v sedle (jen zapotácení)")
+	# alternating: the first exchange of a pair moves the struck one's blow by half an interval
+	var s2 := _lab(data, {})
+	var t2 := s2.by_id("tank")
+	var g := _foe_at(s2, 1, t2.pos + Vector2(0, 1.2))
+	g.target_id = "tank"
+	g.t = 0.0
+	t2.t = 0.0
+	s2._attack(t2, g)
+	_check(g.t >= g.cd * 0.5 - 0.001, "střídání ran: zasažený čeká půl intervalu (%.2f)" % g.t)
+	# the hero archer backs away from a melee enemy
+	var s3 := _lab(data, {})
+	var a := s3.by_id("lucistnik")
+	var e := _foe_at(s3, 2, a.pos + Vector2(0, 1.5))
+	e.dmg = 0.0
+	_steps(s3, 0.6)
+	_check(a.pos.distance_to(e.pos) > 2.0, "lučištník couvá před nepřítelem na blízko (%.1f m)" % a.pos.distance_to(e.pos))
 
