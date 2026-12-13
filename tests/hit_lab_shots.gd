@@ -72,10 +72,16 @@ func _strike_tier(tier: String, cam: String) -> void:
 	var parts := fx.find_children("*", "CPUParticles3D", true, false)
 	_check(not parts.is_empty(), "%s: jiskry" % tier)
 	await _shot("%s_%s_2_kontakt" % [tier, cam])
-	await _wait(0.1)
+	# the largest flinch over the next 0.15 s (one sample could fall between frames)
+	var rc: Object = foe.get("_recoil")
+	var peak := 0.0
+	var until := Time.get_ticks_msec() + int(0.15 / maxf(Engine.time_scale, 0.01) * 1000.0)
+	while Time.get_ticks_msec() < until:
+		await process_frame
+		if rc != null:
+			peak = maxf(peak, absf(float(rc.call("angle"))))
 	if tier != "kill":
-		var rc: Object = foe.get("_recoil")
-		_check(rc == null or absf(float(rc.call("angle"))) > 0.001, "%s: cuknutí páteře" % tier)
+		_check(rc == null or peak > 0.001, "%s: cuknutí páteře (%.1f°)" % [tier, rad_to_deg(peak)])
 		_check(float(foe.get("_kb_t")) >= 0.0, "%s: knockback" % tier)
 	await _shot("%s_%s_3_po" % [tier, cam])
 	await _wait(0.35)
