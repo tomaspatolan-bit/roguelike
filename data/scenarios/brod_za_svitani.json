@@ -3,7 +3,7 @@
   "base": "brod_a_les",
   "alarm_radius": 6,
   "mode": "utok",
-  "foe_hp": 2.0, "foe_dmg": 2.0,
+  "foe_hp": 2.0, "foe_dmg": 2.2,
   "auto_plan": "attack",
   "name": "Ford at Dawn",
   "subtitle": "Brigands and spearmen at the Black Ford, the other way round this time · 6 footmen, 1 spearman, 1 bowman",
