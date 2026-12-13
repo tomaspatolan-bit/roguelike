@@ -55,6 +55,21 @@ class Unit:
 	var heal_t: float = 0.0
 	var atk: float = 0.0
 	var hit: float = 0.0
+	# a blow has a windup: it lands `windup` s after it starts (data `windup`, or `attack_chain.windups` in turn)
+	var windup: float = 0.0
+	var chain: Dictionary = {}     # attack chain {windups, heavy_at, stagger, reset} (data `attack_chain`)
+	var chain_i: int = 0           # blows in the current chain
+	var chain_step: int = 0        # which blow of the chain the last swing was (0-based, the view picks the animation)
+	var last_swing_t: float = -INF
+	var last_target: String = ""   # whom he swung at last
+	var strike_t: float = -1.0     # time to the landing of the blow under way (-1 = none)
+	var strike_tg: String = ""
+	var strike_m: float = 1.0      # damage multiplier fixed when the swing started
+	var strike_heavy: bool = false # the heavy blow of a chain: staggers the target
+	var strike_knock: float = 0.0  # knocks the target down for this long (Running Start)
+	var down_t: float = 0.0        # knocked down: lies on the ground (counted inside stun_t)
+	var kite_anchor: Vector2 = Vector2.INF   # hero shooter backing away: where it started (limit is from here)
+	var kite_clear: float = 0.0
 	var face: Vector2 = Vector2(0, 1)
 	var moving: bool = false
 	var combat_t: float = -INF    # when he last attacked or was hit
@@ -173,6 +188,7 @@ var t: float = 0.0
 var units: Array[Unit] = []
 var projectiles: Array[Projectile] = []
 var events: Array[Dictionary] = []
+var duel_pairs: Dictionary = {}   # pairs that have already traded their first blows (alternating blows)
 var glory: float = 0.0
 var abilities_used: int = 0
 var zones: Array = []          # burning ground: [{pos, r, t, dps, from}]
@@ -429,6 +445,8 @@ func _make_unit(key: String, side: String, d: Dictionary) -> Unit:
 	u.stun_mult = float(d.get("stun_mult", 1.0))
 	u.front_guard = d.get("front_guard", {})
 	u.kite = d.get("kite", {})
+	u.windup = float(d.get("windup", 0.0))
+	u.chain = d.get("attack_chain", {})
 	u.ranged = d.get("ranged", false)
 	u.heal = d.get("heal", 0.0)
 	u.heal_cd = d.get("heal_cd", 0.0)
@@ -1577,6 +1595,8 @@ func _shield_bash(u: Unit, a: Dictionary) -> Array[Unit]:
 		_ability_hit(u, f)
 		f.stun_t = maxf(f.stun_t, float(a["stun"]) * f.stun_mult)
 		_hurt(u, f, float(a["dmg"]) * _dmg_mult(u, f, true))
+		if bool(a.get("knockdown", false)) and f.alive():
+			_knockdown(f, float(a["stun"]))
 		if float(a.get("push", 0.0)) > 0.0 and f.alive():
 			_push(f, rel.normalized() * float(a["push"]))
 	return hits
@@ -2465,11 +2485,55 @@ func _attack(u: Unit, tg: Unit) -> void:
 	if not _oath_allows(u, tg):
 		return   # the oath forbids this target: no attack
 	u.combat_t = t
-	if u.t > 0.0:
+	if u.t > 0.0 or u.strike_t >= 0.0:
 		return
 	u.first_struck = true
 	u.t = u.cd
 	u.atk = 0.25
+	var w := u.windup
+	var heavy := false
+	if not u.chain.is_empty():
+		var ws: Array = u.chain.get("windups", [])
+		if t - u.last_swing_t > float(u.chain.get("reset", 2.0)) or u.last_target != tg.id:
+			u.chain_i = 0   # the chain starts again after a pause or on a new target
+		if not ws.is_empty():
+			u.chain_step = u.chain_i % ws.size()
+			w = float(ws[u.chain_step])
+			heavy = u.chain_step + 1 == int(u.chain.get("heavy_at", 0))
+		u.chain_i += 1
+	u.last_swing_t = t
+	u.last_target = tg.id
+	_alternate(u, tg)
+	var m := _dmg_mult(u, tg) * (u.vs_mounted if tg.mounted else 1.0)
+	var knock := 0.0
+	if not u.ranged:
+		if u.primed:
+			u.primed = false
+			m *= float(_pas(u, "rozbeh").get("mult", 1.0))
+			knock = float(_pas(u, "rozbeh").get("knockdown", 0.0))
+		var zs := _pas(u, "ze_stinu")
+		if not zs.is_empty() and tg.side == SIDE_FOE and tg.target_id != u.id and not u.struck.has(tg.id):
+			u.struck[tg.id] = true
+			m *= float(zs["mult"])
+	if w <= 0.0:
+		_land(u, tg.id, m, heavy, knock)
+		return
+	u.strike_t = w
+	u.strike_tg = tg.id
+	u.strike_m = m
+	u.strike_heavy = heavy
+	u.strike_knock = knock
+	events.append({"type": "swing", "id": u.id, "target": tg.id, "windup": w, "step": u.chain_step, "heavy": heavy})
+
+
+## The blow lands (contact): a melee blow hurts the target if it still lives and stands within reach (+ strike_slack),
+## otherwise it misses (`whiff`); a shot leaves the bow now and flies. A heavy blow of a chain staggers (the target
+## loses the blow it is winding up), Running Start knocks down.
+func _land(u: Unit, tg_id: String, m: float, heavy: bool, knock: float) -> void:
+	var tg := by_id(tg_id)
+	if tg == null or not tg.alive():
+		events.append({"type": "whiff", "id": u.id})
+		return
 	if u.ranged:
 		var p := Projectile.new()
 		p.id = _next_id
@@ -2477,19 +2541,61 @@ func _attack(u: Unit, tg: Unit) -> void:
 		p.pos = u.pos
 		p.target_id = tg.id
 		p.from_id = u.id
-		p.dmg = u.dmg * _dmg_mult(u, tg) * (u.vs_mounted if tg.mounted else 1.0)
+		p.dmg = u.dmg * m
 		projectiles.append(p)
 		events.append({"type": "shoot", "id": u.id})
-	else:
-		var m := _dmg_mult(u, tg) * (u.vs_mounted if tg.mounted else 1.0)
-		if u.primed:
-			u.primed = false
-			m *= float(_pas(u, "rozbeh").get("mult", 1.0))
-		var zs := _pas(u, "ze_stinu")
-		if not zs.is_empty() and tg.side == SIDE_FOE and tg.target_id != u.id and not u.struck.has(tg.id):
-			u.struck[tg.id] = true
-			m *= float(zs["mult"])
-		_hurt(u, tg, u.dmg * m)
+		return
+	if u.pos.distance_to(tg.pos) > u.reach + tg.radius * 0.5 + _ord("strike_slack", 0.6):
+		events.append({"type": "whiff", "id": u.id})
+		return
+	_face_to(u, tg)
+	_hurt(u, tg, u.dmg * m)
+	var kill := not tg.alive()
+	if not kill:
+		if knock > 0.0:
+			_knockdown(tg, knock)
+		elif heavy:
+			_stagger(tg, float(u.chain.get("stagger", 0.5)))
+	events.append({"type": "strike", "id": u.id, "target": tg.id, "heavy": heavy, "kill": kill, "knock": knock > 0.0})
+
+
+## Alternating blows: when two meet, the one struck first loses half of his interval once (if he was about to swing
+## at the striker too), so blows trade (me, you, me) instead of landing together. Once per pair per battle.
+func _alternate(u: Unit, tg: Unit) -> void:
+	if tg.ranged or not tg.alive():
+		return
+	var key := (u.id + "|" + tg.id) if u.id < tg.id else (tg.id + "|" + u.id)
+	if duel_pairs.has(key):
+		return
+	duel_pairs[key] = true
+	var on_me := tg.target_id == u.id if tg.side == SIDE_FOE else (tg.last_target == u.id or tg.last_target == "")
+	if on_me and tg.strike_t < 0.0 and tg.t < tg.cd * 0.5:
+		tg.t = tg.cd * 0.5
+
+
+## Knocked down: lies on the ground for `dur` (× stun_mult), does nothing, loses the blow under way and a commander's
+## windup. A rider stays in the saddle and the heaviest (mass >= knockdown_mass) stay on their feet: both only stagger.
+func _knockdown(tg: Unit, dur: float) -> void:
+	if not tg.alive():
+		return
+	if tg.mounted or tg.mass >= _ord("knockdown_mass", 2.5):
+		_stagger(tg, _ord("stagger_time", 0.5))
+		return
+	var d := dur * tg.stun_mult
+	tg.stun_t = maxf(tg.stun_t, d)
+	tg.down_t = maxf(tg.down_t, d)
+	tg.strike_t = -1.0
+	tg.moving = false
+	if tg.casting:
+		_skill_cancel(tg)
+	events.append({"type": "down", "id": tg.id, "t": d})
+
+
+## Staggered: loses the blow he is winding up and swings again at the earliest after `dur`.
+func _stagger(tg: Unit, dur: float) -> void:
+	tg.strike_t = -1.0
+	tg.t = maxf(tg.t, dur)
+	events.append({"type": "stagger", "id": tg.id})
 
 
 ## glory_hit = false: damage that gives no glory per hit (fire and other lasting effects).
@@ -2604,6 +2710,9 @@ func _go(u: Unit, p: Vector2, dt: float, stop: float, _foes: Array[Unit]) -> voi
 
 
 func _knight_think(u: Unit, dt: float) -> void:
+	if u.stun_t > 0.0:
+		u.moving = false   # knocked down (a commander's blow): does nothing until he is up
+		return
 	_watch_oaths(u, dt)
 	_priest_heal(u, dt)
 	# A hero does not attack sleeping groups on his own (not even a ranged one from afar); they wake when approached or by a group order.
@@ -2614,6 +2723,8 @@ func _knight_think(u: Unit, dt: float) -> void:
 			foes.append(f)
 	if u.dashing:
 		_dash(u, dt, all_foes)   # Charge hits everyone in the way
+		return
+	if _hero_kite(u, dt, foes):
 		return
 	# Brothers in Arms grief: rages, goes for the nearest and ignores orders
 	if u.rage_t > 0.0 and not foes.is_empty():
@@ -2952,6 +3063,8 @@ func _dash(u: Unit, dt: float, foes: Array[Unit]) -> void:
 				f.stun_t = maxf(f.stun_t, stun * f.stun_mult)
 			_dash_oath(u, f)
 			_hurt(u, f, float(a["dmg"]) * u.dash_mult * _dmg_mult(u, f, true))
+			if stun > 0.0 and bool(a.get("knockdown", false)) and f.alive():
+				_knockdown(f, stun)
 			if float(a.get("push", 0.0)) > 0.0 and f.alive():
 				if f.casting:
 					_skill_cancel(f)   # thrown aside: the windup is lost
@@ -3113,6 +3226,8 @@ func _skill_fire(u: Unit) -> void:
 			for k in living(SIDE_KNIGHT):
 				if k.pos.distance_to(u.pos) <= r:
 					_hurt(u, k, float(sd.get("dmg", 0.0)) * _dmg_mult(u, k))
+					if float(sd.get("knockdown", 0.0)) > 0.0 and k.alive():
+						_knockdown(k, float(sd["knockdown"]))
 		"rally":
 			where = u.pos
 			for f in living(SIDE_FOE):
@@ -3182,6 +3297,33 @@ func _foe_shoot_or_walk(u: Unit, tg: Unit, dt: float) -> void:
 		u.moving = false
 	if d <= u.reach:
 		_face_to(u, tg)
+
+
+## Hero shooter (data `kite` {dist, limit}): a melee enemy closer than `dist` makes him back away, at most `limit` m
+## from where the backing started (`kite_anchor`), never into the water; at the limit he stands and shoots. Not while
+## walking to an ordered place, not when locked in a fight or forbidden to move by an oath. Returns true while backing.
+func _hero_kite(u: Unit, dt: float, foes: Array[Unit]) -> bool:
+	if u.kite.is_empty() or not u.ranged or u.locked:
+		return false
+	if (u.order == "point" and not u.order_done) or bool(oath_of(u.id).get("no_move", false)):
+		return false
+	var near: Unit = null
+	for f in foes:
+		if not f.ranged and not f.fleeing and (near == null or f.pos.distance_to(u.pos) < near.pos.distance_to(u.pos)):
+			near = f
+	if near == null or near.pos.distance_to(u.pos) > float(u.kite.get("dist", 3.0)):
+		u.kite_clear += dt
+		if u.kite_clear > 1.5:
+			u.kite_anchor = Vector2.INF
+		return false
+	u.kite_clear = 0.0
+	if u.kite_anchor == Vector2.INF:
+		u.kite_anchor = u.pos
+	var to := u.pos + (u.pos - near.pos).normalized() * 2.0
+	if to.distance_to(u.kite_anchor) > float(u.kite.get("limit", 5.0)) or _in_water(to):
+		return false
+	_walk(u, to, dt)
+	return true
 
 
 ## Marksman: a hero closer than kite.dist makes him back away (at most kite.limit m from his post `home`, never
@@ -3443,6 +3585,14 @@ func step(dt: float) -> void:
 		u.taunt_t = maxf(0.0, u.taunt_t - dt)
 		u.ability_cd = maxf(0.0, u.ability_cd - dt)
 		u.stun_t = maxf(0.0, u.stun_t - dt)
+		u.down_t = maxf(0.0, u.down_t - dt)
+		if u.strike_t >= 0.0:
+			u.strike_t -= dt
+			if u.stun_t > 0.0 or u.blind_t > 0.0:
+				u.strike_t = -1.0   # stunned or blinded during the windup: the blow is lost
+			elif u.strike_t <= 0.0:
+				u.strike_t = -1.0
+				_land(u, u.strike_tg, u.strike_m, u.strike_heavy, u.strike_knock)
 		u.hidden_t = maxf(0.0, u.hidden_t - dt)
 		u.shield_t = maxf(0.0, u.shield_t - dt)
 		u.rally_t = maxf(0.0, u.rally_t - dt)
