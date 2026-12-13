@@ -1051,7 +1051,8 @@ func _sync_stars(u: Sim.Unit, delta: float) -> void:
 		add_child(_stars)
 	_stars.visible = true
 	var lying := _down and not _getting_up
-	_stars.position = Vector3(0, (0.55 if lying else 2.05), 0)
+	var want := 0.55 if lying else 2.05
+	_stars.position.y = lerpf(_stars.position.y, want, minf(1.0, delta * (3.0 if _getting_up else 12.0)))
 	_stars.rotate_y(delta * 4.0)
 
 
@@ -1068,19 +1069,43 @@ func _make_stars() -> Node3D:
 		_star_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var root := Node3D.new()
 	root.name = "Stars"
-	var star := PrismMesh.new()
-	star.size = Vector3(0.14, 0.14, 0.04)
+	root.position.y = 2.05
+	var star := _star_mesh()
 	for i in 3:
 		var a := TAU * float(i) / 3.0
-		for flip in 2:   # two prisms, one upside down = a six-pointed star
-			var mi := MeshInstance3D.new()
-			mi.mesh = star
-			mi.material_override = _star_mat
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.position = Vector3(cos(a) * 0.32, 0.0, sin(a) * 0.32)
-			mi.rotation = Vector3(0.0, -a, PI if flip == 1 else 0.0)
-			root.add_child(mi)
+		var mi := MeshInstance3D.new()
+		mi.mesh = star
+		mi.material_override = _star_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(cos(a) * 0.32, 0.0, sin(a) * 0.32)
+		mi.rotation = Vector3(0.0, -a + PI * 0.5, 0.0)
+		root.add_child(mi)
 	return root
+
+
+static var _star_shape: ArrayMesh = null
+
+
+## A flat five-pointed star (both sides), 0.17 m across.
+static func _star_mesh() -> ArrayMesh:
+	if _star_shape != null:
+		return _star_shape
+	var verts := PackedVector3Array()
+	var pts: Array[Vector3] = []
+	for i in 10:
+		var r := 0.085 if i % 2 == 0 else 0.036
+		var a := PI * 0.5 + TAU * float(i) / 10.0
+		pts.append(Vector3(cos(a) * r, sin(a) * r, 0.0))
+	for i in 10:
+		var p0: Vector3 = pts[i]
+		var p1: Vector3 = pts[(i + 1) % 10]
+		verts.append_array([Vector3.ZERO, p0, p1, Vector3.ZERO, p1, p0])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	_star_shape = ArrayMesh.new()
+	_star_shape.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return _star_shape
 
 
 ## Staggered without a blow of its own shown (a rider thrown in the saddle, a heavy commander): a strong flinch.
