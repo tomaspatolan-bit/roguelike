@@ -31,6 +31,7 @@ Testovací nástroj pro Toma a Clauda (08.11.2026): vyzkoušet cokoli z bitvy be
 - Dlouhé položky v `OptionButton` (názvy komb) rozšiřují panel: `fit_to_longest_item = false`, `clip_text`.
 
 ## Historie významných změn
+- 13.12.2026: seznam zvuků k nahrání v `docs/zvuky-nahravani.md` (nahrává se po bázi animací).
 - 13.12.2026: Hit lab (Tom: „oddělil bych to v sandboxu, abychom si to mohli perma přehrávat dokola“).
 - 08.11.2026: galerie přepíná knihovní a naše animace tanka, skrývá rekvizity kolem řady.
 - 08.11.2026: sandbox a galerie postav (Tom: „sandbox, kde bych udělal úplně vše, i komba, schopnosti, abychom mohli vychytat edge casy“).
