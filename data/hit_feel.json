@@ -3,18 +3,111 @@
 	"contact": {
 		"_doc": "When the blade lands, seconds from the start of the attack animation (measured from the hand speed in the GLB).",
 		"A_Tank_UAL_Attack": 0.22,
-		"A_Tank_UAL_Attack_B": 0.23,
+		"A_Tank_UAL_Attack_B": 0.25,
 		"A_Knight_Attack_Slash": 0.5,
-		"A_Knight_Attack_Stab": 0.25
+		"A_Knight_Attack_Stab": 0.25,
+		"A_Tank_UAL_Attack_C": 0.65
 	},
 	"tiers": {
-		"normal": {"hitstop": 0.06, "flash": 0.07, "reaction": "A_Tank_UAL_Hit", "reaction_from": 0.03, "recoil": 9.0, "knockback": 0.12, "sparks": 10, "blood": 4, "stain": 0.0, "shake": 0.0, "slowmo": 0.0},
-		"heavy": {"hitstop": 0.11, "flash": 0.09, "reaction": "A_Tank_UAL_Knockback", "reaction_from": 0.05, "recoil": 16.0, "knockback": 0.45, "sparks": 22, "blood": 9, "stain": 0.35, "shake": 0.22, "slowmo": 0.0},
-		"kill": {"hitstop": 0.15, "flash": 0.1, "reaction": "", "reaction_from": 0.0, "recoil": 0.0, "knockback": 0.0, "sparks": 30, "blood": 16, "stain": 0.6, "shake": 0.4, "slowmo": 0.0, "ragdoll_push": 6.0}
+		"normal": {
+			"hitstop": 0.06,
+			"flash": 0.07,
+			"reaction": "zone",
+			"reaction_from": 0.03,
+			"recoil": 9.0,
+			"knockback": 0.12,
+			"sparks": 10,
+			"blood": 4,
+			"stain": 0.0,
+			"shake": 0.0,
+			"slowmo": 0.0,
+			"phys_push": 0.0,
+			"phys_hold": 0.06,
+			"phys_back": 0.3
+		},
+		"heavy": {
+			"hitstop": 0.11,
+			"flash": 0.09,
+			"reaction": "A_Tank_UAL_Knockback",
+			"reaction_from": 0.05,
+			"recoil": 16.0,
+			"knockback": 0.45,
+			"sparks": 22,
+			"blood": 9,
+			"stain": 0.35,
+			"shake": 0.22,
+			"slowmo": 0.0,
+			"phys_push": 3.5,
+			"phys_hold": 0.1,
+			"phys_back": 0.4
+		},
+		"kill": {
+			"hitstop": 0.15,
+			"flash": 0.1,
+			"reaction": "",
+			"reaction_from": 0.0,
+			"recoil": 0.0,
+			"knockback": 0.0,
+			"sparks": 30,
+			"blood": 16,
+			"stain": 0.6,
+			"shake": 0.4,
+			"slowmo": 0.0,
+			"ragdoll_push": 6.0,
+			"phys_push": 0.0,
+			"phys_hold": 0.0,
+			"phys_back": 0.0
+		}
 	},
 	"lunge": 0.2,
 	"flash_alpha": 0.85,
-	"trail": {"life": 0.1, "width_from": 0.55, "color": "#fff4dc", "alpha": 0.6, "before": 0.09, "after": 0.05},
-	"shake": {"max_offset": 0.35, "max_roll": 1.2, "decay": 2.2, "freq": 26.0},
-	"sound": {"volume_db": -4.0, "whoosh": true}
+	"trail": {
+		"life": 0.1,
+		"width_from": 0.55,
+		"color": "#fff4dc",
+		"alpha": 0.6,
+		"before": 0.09,
+		"after": 0.05
+	},
+	"shake": {
+		"max_offset": 0.35,
+		"max_roll": 1.2,
+		"decay": 2.2,
+		"freq": 26.0
+	},
+	"sound": {
+		"volume_db": -4.0,
+		"whoosh": true
+	},
+	"zone_reaction": {
+		"_doc": "Reaction animation by where the blow landed (tier reaction \"zone\").",
+		"head": "A_Tank_UAL_HitHead",
+		"torso": "A_Tank_UAL_Hit",
+		"arm_l": "A_Tank_UAL_Hit",
+		"arm_r": "A_Tank_UAL_Hit",
+		"legs": "A_Tank_UAL_Hit"
+	},
+	"zone_recoil": {
+		"_doc": "Recoil angle multiplier by zone.",
+		"head": 1.5,
+		"torso": 1.0,
+		"arm_l": 2.0,
+		"arm_r": 2.0,
+		"legs": 1.0
+	},
+	"chains": {
+		"_doc": "Attack chains by unit key: the attacks in turn, the recovery that follows each when the chain stops, which blow is heavy (1-based, 0 = none).",
+		"tank": {
+			"attacks": [
+				"A_Tank_UAL_Attack",
+				"A_Tank_UAL_Attack_B",
+				"A_Tank_UAL_Attack_C"
+			],
+			"recover": {
+				"A_Tank_UAL_Attack": "A_Tank_UAL_Attack_A_Rec",
+				"A_Tank_UAL_Attack_B": "A_Tank_UAL_Attack_B_Rec"
+			},
+			"heavy_at": 3
+		}
+	}
 }

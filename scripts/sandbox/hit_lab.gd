@@ -20,8 +20,9 @@ const FOE_GAP := 1.45                      # distance of the brigand from the ta
 const MODES := [["cycle", "Cycle: normal, normal, heavy … kill"], ["normal", "Normal only"], ["heavy", "Heavy only"], ["kill", "Kill only"]]
 const CYCLE := ["normal", "normal", "heavy", "normal", "normal", "heavy", "kill"]
 const SPEEDS := [0.1, 0.25, 0.5, 1.0]
-const REACTIONS := ["", "A_Tank_UAL_Hit", "A_Knight_Hit", "A_Tank_UAL_Knockback"]
-const LAYER_NAMES := {"hitstop": "Hitstop", "flash": "Flash", "reaction": "Reaction anim", "recoil": "Spine recoil", "knockback": "Knockback", "lunge": "Step in", "trail": "Slash trail", "sparks": "Sparks", "blood": "Blood", "stain": "Ground stain", "shake": "Camera shake", "sound": "Sound"}
+const REACTIONS := ["zone", "", "A_Tank_UAL_Hit", "A_Tank_UAL_HitHead", "A_Knight_Hit", "A_Tank_UAL_Knockback"]
+const ZONE_PICKS := [["", "Zone: where the blade lands"], ["random", "Zone: random"], ["head", "Zone: head"], ["torso", "Zone: torso"], ["arm_l", "Zone: left arm"], ["arm_r", "Zone: right arm"], ["legs", "Zone: legs"]]
+const LAYER_NAMES := {"hitstop": "Hitstop", "flash": "Flash", "reaction": "Reaction anim", "recoil": "Zone recoil", "physics": "Physics hit", "knockback": "Knockback", "lunge": "Step in", "trail": "Slash trail", "sparks": "Sparks", "blood": "Blood", "stain": "Ground stain", "shake": "Camera shake", "sound": "Sound"}
 ## Sliders of the tier being edited: key, label, min, max, step, unit shown (ms = seconds shown as ms)
 const TIER_SLIDERS := [
 	["hitstop", "Hitstop", 0.0, 0.3, 0.005, "ms"], ["flash", "Flash", 0.0, 0.25, 0.005, "ms"],
@@ -30,6 +31,8 @@ const TIER_SLIDERS := [
 	["blood", "Blood drops", 0.0, 40.0, 1.0, ""], ["stain", "Stain size", 0.0, 1.2, 0.05, "m"],
 	["shake", "Shake", 0.0, 1.0, 0.01, ""], ["slowmo", "Slow-mo (unused)", 0.0, 0.5, 0.01, "s"],
 	["ragdoll_push", "Fall push", 0.0, 15.0, 0.25, "m/s"],
+	["phys_push", "Physics push", 0.0, 10.0, 0.1, "m/s"], ["phys_hold", "Physics limp", 0.0, 0.4, 0.01, "ms"],
+	["phys_back", "Physics return", 0.05, 1.0, 0.01, "ms"],
 ]
 
 var sim: Sim
@@ -44,8 +47,8 @@ var foe_key := "lapka"
 var tank_view: UnitView
 var foe_view: UnitView
 var mode := "cycle"
-var attack_anim := "A_Tank_UAL_Attack"     # "alternate" = Attack and Attack_B in turn
-var interval := 1.6
+var attack_anim := "chain"                 # "chain" = the tank's attack chain from the data, otherwise one animation
+var interval := 1.1                        # the tank attacks every 1.1 s in battle (cd)
 var speed := 1.0
 var paused := false
 var loop := true
@@ -53,6 +56,7 @@ var strikes_back := false
 var edit_tier := "normal"
 var cam_mode := "close"
 var strikes := 0                           # tank strikes so far (cycle position)
+var chains_done := 0                       # finished attack chains (every third ends with a kill in the cycle)
 var last := ""                             # what the last strike was (info, test)
 var _next := 0.4                           # time to the next tank strike
 var _pending: Array = []                   # [time left, Callable] in lab time
@@ -174,14 +178,30 @@ func _later(t: float, cb: Callable) -> void:
 func strike() -> void:
 	if _foe_dead or foe_view == null:
 		return
+	var ch := fx.chain("tank")
+	var attacks: Array = ch.get("attacks", [])
+	var a_name := attack_anim
+	var recover := ""
+	var heavy_blow := false
+	if attack_anim == "chain" and not attacks.is_empty():
+		var i := strikes % attacks.size()
+		a_name = String(attacks[i])
+		recover = String((ch.get("recover", {}) as Dictionary).get(a_name, ""))
+		heavy_blow = i + 1 == int(ch.get("heavy_at", 0))
+		if i == attacks.size() - 1:
+			chains_done += 1
 	var tier_name: String = mode
 	if mode == "cycle":
-		tier_name = CYCLE[strikes % CYCLE.size()]
+		if attack_anim == "chain" and not attacks.is_empty():
+			tier_name = "heavy" if heavy_blow else "normal"
+			if heavy_blow and chains_done % 3 == 0:
+				tier_name = "kill"
+		else:
+			tier_name = CYCLE[strikes % CYCLE.size()]
 	strikes += 1
-	var a_name := attack_anim
-	if attack_anim == "alternate":
-		a_name = "A_Tank_UAL_Attack" if strikes % 2 == 1 else "A_Tank_UAL_Attack_B"
-	var c := fx.attack(tank_view, a_name, 1.0)
+	var c := fx.attack(tank_view, a_name, 1.0, recover)
+	if heavy_blow:
+		_next = interval + 0.9   # the big blow gets its follow-through before the chain starts again
 	last = "%s (%s, contact %.2f s)" % [tier_name, a_name, c]
 	_update_info()
 	var t := fx.tier(tier_name)
@@ -190,6 +210,8 @@ func strike() -> void:
 			return
 		var kill := tier_name == "kill"
 		fx.impact(tank_view, foe_view, t, 1.0, kill)
+		last += " · " + fx.last_zone
+		_update_info()
 		if kill:
 			_foe_dead = true
 			var hs := float(t.get("hitstop", 0.0)) if fx.on["hitstop"] else 0.0
@@ -232,6 +254,7 @@ func reset() -> void:
 	fx.clear_stains()
 	_pending.clear()
 	strikes = 0
+	chains_done = 0
 	_foe_turn = 0
 	_next = 0.4
 	_spawn_foe()
@@ -364,11 +387,19 @@ func _build_panel() -> void:
 		strikes = 0)
 	v.add_child(mo)
 	var at := OptionButton.new()
-	for a: Array in [["A_Tank_UAL_Attack", "Attack: slash"], ["A_Tank_UAL_Attack_B", "Attack: backhand"], ["alternate", "Attack: both in turn"]]:
+	for a: Array in [["chain", "Attack: chain A → B → C (heavy C)"], ["A_Tank_UAL_Attack", "Attack: A only"], ["A_Tank_UAL_Attack_B", "Attack: B only"], ["A_Tank_UAL_Attack_C", "Attack: C only"]]:
 		at.add_item(String(a[1]))
 		at.set_item_metadata(at.item_count - 1, a[0])
-	at.item_selected.connect(func(i: int) -> void: attack_anim = String(at.get_item_metadata(i)))
+	at.item_selected.connect(func(i: int) -> void:
+		attack_anim = String(at.get_item_metadata(i))
+		strikes = 0)
 	v.add_child(at)
+	var zp := OptionButton.new()
+	for z: Array in ZONE_PICKS:
+		zp.add_item(String(z[1]))
+		zp.set_item_metadata(zp.item_count - 1, z[0])
+	zp.item_selected.connect(func(i: int) -> void: fx.zone_override = String(zp.get_item_metadata(i)))
+	v.add_child(zp)
 	var fo := OptionButton.new()
 	var fkeys: Array = (data["units"]["foes"] as Dictionary).keys()
 	for k: String in fkeys:

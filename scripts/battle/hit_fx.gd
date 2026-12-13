@@ -8,7 +8,11 @@ extends Node3D
 
 const UnitView := preload("res://scripts/battle/unit_view.gd")
 const CFG_PATH := "res://data/hit_feel.json"
-const LAYERS := ["hitstop", "flash", "reaction", "recoil", "knockback", "lunge", "trail", "sparks", "blood", "stain", "shake", "sound"]
+const LAYERS := ["hitstop", "flash", "reaction", "recoil", "physics", "knockback", "lunge", "trail", "sparks", "blood", "stain", "shake", "sound"]
+const ZONES := ["head", "torso", "arm_l", "arm_r", "legs"]
+
+var zone_override := ""              # lab: "" = where the blade really lands, "random", or a zone from ZONES
+var last_zone := ""                  # where the last blow landed (lab info, test)
 
 var cfg: Dictionary = {}
 var on: Dictionary = {}              # layer -> enabled
@@ -86,6 +90,11 @@ func _ready() -> void:
 	_sounds["whoosh"] = _synth_whoosh()
 
 
+## Attack chain of a unit (data `chains` by unit key): {attacks: [...], recover: {attack: animation}, heavy_at: n}.
+func chain(key: String) -> Dictionary:
+	return (cfg.get("chains", {}) as Dictionary).get(key, {})
+
+
 func tier(name: String) -> Dictionary:
 	return (cfg.get("tiers", {}) as Dictionary).get(name, {})
 
@@ -101,9 +110,9 @@ func contact_time(view: UnitView, a_name: String) -> float:
 
 
 ## Attack starts: the attacker steps in to the contact, the trail and the whoosh are timed by it.
-func attack(att: UnitView, a_name: String, time_scale: float) -> float:
+func attack(att: UnitView, a_name: String, time_scale: float, recover: String = "") -> float:
 	var c := contact_time(att, a_name)
-	att.play_attack(a_name, time_scale, c, float(cfg.get("lunge", 0.2)) if on["lunge"] else 0.0)
+	att.play_attack(a_name, time_scale, c, float(cfg.get("lunge", 0.2)) if on["lunge"] else 0.0, recover)
 	var tr: Dictionary = cfg.get("trail", {})
 	if on["trail"]:
 		var before := float(tr.get("before", 0.09))
@@ -119,9 +128,21 @@ func impact(att: UnitView, tg: UnitView, t: Dictionary, time_scale: float, kill:
 	var dir := tg.global_position - att.global_position
 	dir.y = 0.0
 	dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
-	# on the body's surface facing the attacker, at the chest (the blade tip may be anywhere in its arc)
-	var side := Vector3.UP.cross(dir).normalized() * randf_range(-0.12, 0.12)
-	var point := tg.global_position + Vector3(0, 1.05 * tg.scale.y, 0) - dir * 0.28 + side
+	var zone := zone_override
+	if zone == "random":
+		zone = ZONES[randi() % ZONES.size()]
+	elif zone == "":
+		zone = zone_of(att, tg)
+	last_zone = zone
+	# on the body's surface facing the attacker, at the height of the struck zone
+	var side := Vector3.UP.cross(dir).normalized() * randf_range(-0.1, 0.1)
+	var zh := {"head": 1.62, "torso": 1.12, "arm_l": 1.25, "arm_r": 1.25, "legs": 0.6}
+	var right := dir.cross(Vector3.UP).normalized()   # the attacker's right = the target's left (they face each other)
+	if zone == "arm_l":
+		side += right * 0.25
+	elif zone == "arm_r":
+		side -= right * 0.25
+	var point := tg.global_position + Vector3(0, float(zh.get(zone, 1.1)) * tg.scale.y, 0) - dir * 0.26 + side
 	if on["hitstop"]:
 		var hs := float(t.get("hitstop", 0.0))
 		att.freeze(hs)
@@ -130,12 +151,20 @@ func impact(att: UnitView, tg: UnitView, t: Dictionary, time_scale: float, kill:
 		var fa := float(cfg.get("flash_alpha", 0.85))
 		tg.flash_hit(float(t.get("flash", 0.0)), Color(1, 1, 1, fa) if not blocked else Color(1.0, 0.92, 0.7, fa * 0.6))
 	if kill:
-		tg.set_death_push(dir, float(t.get("ragdoll_push", 6.0)))
+		tg.set_death_push(dir, float(t.get("ragdoll_push", 6.0)), zone)
 	else:
 		if on["reaction"]:
-			tg.play_reaction(String(t.get("reaction", "")), time_scale, float(t.get("reaction_from", 0.0)))
+			var r := String(t.get("reaction", ""))
+			if r == "zone":
+				r = String((cfg.get("zone_reaction", {}) as Dictionary).get(zone, "A_Tank_UAL_Hit"))
+			tg.play_reaction(r, time_scale, float(t.get("reaction_from", 0.0)))
 		if on["recoil"]:
-			tg.recoil(dir, float(t.get("recoil", 0.0)) * (0.5 if blocked else 1.0))
+			var zm := float((cfg.get("zone_recoil", {}) as Dictionary).get(zone, 1.0))
+			tg.recoil(dir, float(t.get("recoil", 0.0)) * zm * (0.5 if blocked else 1.0), zone)
+		if on["physics"] and not blocked:
+			var pp := float(t.get("phys_push", 0.0))
+			if pp > 0.0:
+				tg.phys_hit(zone, dir, pp, float(t.get("phys_hold", 0.08)), float(t.get("phys_back", 0.35)))
 		if on["knockback"]:
 			tg.knock(dir, float(t.get("knockback", 0.0)) * (0.6 if blocked else 1.0))
 	# spray follows the swing (along the blade's path), a little back towards the attacker and up
@@ -161,6 +190,32 @@ func impact(att: UnitView, tg: UnitView, t: Dictionary, time_scale: float, kill:
 	if on["sound"]:
 		var heavy := float(t.get("hitstop", 0.0)) >= 0.1
 		_play("clang" if blocked else ("cut_heavy" if heavy else "cut"), 0.0, 0.1)
+
+
+## Where the blade lands on the target: the point of the blade nearest the target's vertical axis, in the target's
+## own space (model height ~1.9 m, it faces +Z so its left is +X). Too far from the body = torso.
+func zone_of(att: UnitView, tg: UnitView) -> String:
+	var bp := att.blade_points(0.0)
+	if bp.is_empty():
+		return "torso"
+	var inv := tg.global_transform.affine_inverse()
+	var a: Vector3 = inv * (bp[0] as Vector3)
+	var b: Vector3 = inv * (bp[1] as Vector3)
+	var d := b - a
+	var dh := Vector2(d.x, d.z)
+	var s := 0.0
+	if dh.length_squared() > 0.0001:
+		s = clampf(-Vector2(a.x, a.z).dot(dh) / dh.length_squared(), 0.0, 1.0)
+	var p := a + d * s
+	if Vector2(p.x, p.z).length() > 0.9:
+		return "torso"
+	if p.y > 1.5:
+		return "head"
+	if p.y < 0.8:
+		return "legs"
+	if absf(p.x) > 0.2:
+		return "arm_l" if p.x > 0.0 else "arm_r"
+	return "torso"
 
 
 ## Direction the attacker's blade travels now (from its trail samples), or zero.

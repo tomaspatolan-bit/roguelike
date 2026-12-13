@@ -82,6 +82,13 @@ var _lunge_dist := 0.0
 var _weapon: Node3D = null          # main weapon model (the slash trail runs along its blade)
 var _blade := Vector2.ZERO          # blade along the weapon's Y axis: x = guard end, y = tip (weapon space)
 var _death_push := Vector3.ZERO     # direction and strength of the fall (the last blow); zero = backwards from the facing
+var _recover_after := ""           # attack chain: animation that follows when the attack ends
+var _death_zone := "torso"          # where the last blow landed (that part leads the fall)
+var _phys: PhysicalBoneSimulator3D = null   # physical bones: partial ragdoll in a hit, full ragdoll in death
+var _phys_bones: Dictionary = {}    # bone name -> PhysicalBone3D
+var _phys_t := -1.0                 # time since a physical hit started (-1 = none running)
+var _phys_hold := 0.1
+var _phys_back := 0.3
 const STRING_PLANE := 0.2    # how close to the bow plane the right hand must be to draw the string (m)
 const STRING_DRAW_MAX := 0.75   # farther than full draw: the hand is away (after release), the string is straight
 
@@ -478,17 +485,19 @@ func oneshot_playing() -> bool:
 ## Spine flinch on top of whatever the animation does: the upper body bends away from the blow and springs back.
 ## Runs after the AnimationPlayer as a skeleton modifier, so it works with every animation.
 class Recoil extends SkeletonModifier3D:
-	var bones: Array = []        # [bone index, weight]
+	var zones: Dictionary = {}   # zone -> [[bone index, weight]]
+	var bones: Array = []        # bones of the current kick
 	var axis := Vector3.RIGHT    # rotation axis in skeleton space
 	var amount := 0.0            # peak angle (radians)
 	var t := 99.0                # time since the kick
 	const RISE := 0.045          # time to the peak
 
-	func kick(ax: Vector3, deg: float) -> void:
+	func kick(ax: Vector3, deg: float, zone: String) -> void:
 		if ax.length() < 0.001:
 			return
 		axis = ax.normalized()
 		amount = deg_to_rad(deg)
+		bones = zones.get(zone, zones.get("torso", []))
 		t = 0.0
 
 	func advance(dt: float) -> void:
@@ -520,17 +529,39 @@ class Recoil extends SkeletonModifier3D:
 			sk.set_bone_pose_rotation(b, q * sk.get_bone_pose_rotation(b))
 
 
+## Where a blow can land and which bones flinch (procedural recoil) for each zone [bone, weight].
+## Arms: the side as the figure sees it (it faces +Z, so its left is +X).
+const RECOIL_ZONES := {
+	"head": [["spine_03", 0.2], ["neck_01", 0.5], ["head", 0.9]],
+	"torso": [["spine_01", 0.3], ["spine_02", 0.35], ["spine_03", 0.3], ["neck_01", 0.2], ["head", 0.35]],
+	"arm_l": [["spine_03", 0.25], ["clavicle_l", 0.5], ["upperarm_l", 1.0], ["lowerarm_l", 0.4]],
+	"arm_r": [["spine_03", 0.25], ["clavicle_r", 0.5], ["upperarm_r", 1.0], ["lowerarm_r", 0.4]],
+	"legs": [["pelvis", 0.15], ["thigh_l", 0.45], ["thigh_r", 0.45], ["spine_01", 0.2], ["spine_02", 0.2]],
+}
+## Bones that go limp in a physical hit (partial ragdoll) and how strongly each takes the push.
+const PHYS_ZONES := {
+	"head": {"head": 1.0, "spine_03": 0.35},
+	"torso": {"spine_03": 1.0, "head": 0.6, "upperarm_l": 0.4, "upperarm_r": 0.4, "lowerarm_l": 0.3, "lowerarm_r": 0.3},
+	"arm_l": {"upperarm_l": 1.0, "lowerarm_l": 0.8},
+	"arm_r": {"upperarm_r": 1.0, "lowerarm_r": 0.8},
+	"legs": {"thigh_l": 0.7, "calf_l": 0.5, "thigh_r": 0.7, "calf_r": 0.5},
+}
+
+
 func _setup_recoil() -> void:
 	var skels := _figure.find_children("*", "Skeleton3D", true, false)
 	if skels.is_empty():
 		return
 	var sk := skels[0] as Skeleton3D
 	var r := Recoil.new()
-	for bw: Array in [["spine_01", 0.3], ["spine_02", 0.35], ["spine_03", 0.3], ["neck_01", 0.2], ["head", 0.35]]:
-		var i := sk.find_bone(String(bw[0]))
-		if i >= 0:
-			r.bones.append([i, float(bw[1])])
-	if r.bones.is_empty():
+	for z: String in RECOIL_ZONES:
+		var list: Array = []
+		for bw: Array in RECOIL_ZONES[z]:
+			var i := sk.find_bone(String(bw[0]))
+			if i >= 0:
+				list.append([i, float(bw[1])])
+		r.zones[z] = list
+	if (r.zones.get("torso", []) as Array).is_empty():
 		return
 	r.name = "HitRecoil"
 	sk.add_child(r)
@@ -567,10 +598,12 @@ func blade_points(from: float = 0.35) -> Array:
 
 
 ## Attack whose blade lands `contact` s after the start: plays it and steps in so the step peaks at the contact.
-func play_attack(a_name: String, time_scale: float, contact: float, lunge: float) -> void:
+## recover = animation that brings the blade back to guard when the attack ends (attack chains), "" = none.
+func play_attack(a_name: String, time_scale: float, contact: float, lunge: float, recover: String = "") -> void:
 	if anim == null or not anim.has_animation(a_name):
 		a_name = _anim_attack
 	_play_once(a_name, time_scale)
+	_recover_after = recover if anim != null and anim.has_animation(recover) else ""
 	_fight_t = 3.0
 	_lunge_t = 0.0
 	_lunge_contact = maxf(contact, 0.05)
@@ -586,6 +619,7 @@ func attack_name() -> String:
 func play_reaction(a_name: String, time_scale: float, from: float = 0.0) -> void:
 	if a_name == "" or anim == null or not anim.has_animation(a_name) or _dead_played:
 		return
+	_recover_after = ""
 	anim.play(a_name, 0.03)
 	anim.seek(clampf(from, 0.0, anim.get_animation(a_name).length), true)
 	anim.speed_scale = maxf(time_scale, 0.01)
@@ -606,8 +640,8 @@ func flash_hit(t: float, col: Color = Color(1, 1, 1, 0.9)) -> void:
 	_flash_col = col
 
 
-## Upper body bends away from the blow (dir = world direction of the blow, deg = peak angle).
-func recoil(dir: Vector3, deg: float) -> void:
+## The struck part bends away from the blow (dir = world direction of the blow, deg = peak angle, zone = RECOIL_ZONES).
+func recoil(dir: Vector3, deg: float, zone: String = "torso") -> void:
 	if _recoil == null or deg <= 0.0 or _figure == null:
 		return
 	var d := Vector3(dir.x, 0.0, dir.z).normalized()
@@ -615,7 +649,7 @@ func recoil(dir: Vector3, deg: float) -> void:
 	var sk := _recoil.get_skeleton()
 	if sk == null or not sk.is_inside_tree():
 		return
-	_recoil.kick(sk.global_transform.basis.orthonormalized().inverse() * world_axis, deg)
+	_recoil.kick(sk.global_transform.basis.orthonormalized().inverse() * world_axis, deg, zone)
 
 
 ## Visual knockback: slides `dist` m along the blow and returns to where the simulation keeps the unit.
@@ -627,10 +661,145 @@ func knock(dir: Vector3, dist: float) -> void:
 	_kb_t = 0.0
 
 
-## The fall (ragdoll) goes along the last blow: dir = world direction, power ≈ m/s of the upper body.
-func set_death_push(dir: Vector3, power: float) -> void:
+## The fall (ragdoll) goes along the last blow: dir = world direction, power ≈ m/s of the struck part,
+## zone = where it landed (that part takes the push first, the rest follows).
+func set_death_push(dir: Vector3, power: float, zone: String = "torso") -> void:
 	var d := Vector3(dir.x, 0.0, dir.z).normalized()
 	_death_push = d * (power / 3.5)
+	_death_zone = zone
+
+
+## Physical hit: the struck part goes limp for a moment (partial ragdoll), takes the push along the blow and
+## blends back into the animation; the rest of the body keeps animating. push = m/s, hold = s fully limp,
+## back = s of the blend back.
+func phys_hit(zone: String, dir: Vector3, push: float, hold: float, back: float) -> void:
+	if push <= 0.0 or _ragdoll or _dead_played or not is_inside_tree():
+		return
+	if not _ensure_phys():
+		return
+	var parts: Dictionary = PHYS_ZONES.get(zone, PHYS_ZONES["torso"])
+	var names: Array[StringName] = []
+	for n: String in parts:
+		if _phys_bones.has(n):
+			names.append(StringName(n))
+	if names.is_empty():
+		return
+	if _phys_t >= 0.0:
+		_phys.physical_bones_stop_simulation()
+	_sync_phys_bones()
+	_phys.active = true
+	_phys.influence = 1.0
+	_phys.physical_bones_start_simulation(names)
+	_phys_t = 0.0
+	_phys_hold = hold
+	_phys_back = maxf(back, 0.01)
+	var d := Vector3(dir.x, 0.0, dir.z).normalized()
+	var kicks: Array = []
+	for n: String in parts:
+		if _phys_bones.has(n):
+			kicks.append([_phys_bones[n], (d + Vector3(0, 0.15, 0)) * push * float(parts[n])])
+	_push_later(kicks)
+
+
+## Physical bones (made on the first physical hit or death, then kept): one simulator per figure, off until used.
+func _ensure_phys() -> bool:
+	if _phys != null:
+		return true
+	if _figure == null:
+		return false
+	var skels := _figure.find_children("*", "Skeleton3D", true, false)
+	if skels.is_empty():
+		return false
+	var skel := skels[0] as Skeleton3D
+	var sim3d := PhysicalBoneSimulator3D.new()
+	sim3d.name = "Ragdoll"
+	sim3d.active = false
+	skel.add_child(sim3d)
+	for spec: Array in RAGDOLL:
+		var bname: String = spec[0]
+		var idx := skel.find_bone(bname)
+		if idx < 0:
+			continue
+		var pb := PhysicalBone3D.new()
+		pb.name = "PB_" + bname
+		pb.bone_name = bname
+		pb.mass = float(spec[2])
+		pb.linear_damp = 0.15
+		pb.angular_damp = 1.2
+		pb.friction = 0.9
+		pb.collision_layer = RAGDOLL_LAYER
+		pb.collision_mask = 1
+		# bone length = distance to its first child (in the rest pose)
+		var length := 0.2
+		var kids := skel.get_bone_children(idx)
+		if not kids.is_empty():
+			length = maxf(skel.get_bone_rest(kids[0]).origin.length(), 0.08)
+		var r: float = spec[1]
+		var cs := CollisionShape3D.new()
+		if bname == "head":
+			var sp := SphereShape3D.new()
+			sp.radius = r
+			cs.shape = sp
+		else:
+			var cap := CapsuleShape3D.new()
+			cap.radius = r
+			cap.height = maxf(length, r * 2.0 + 0.01)
+			cs.shape = cap
+		cs.position = Vector3(0, length * 0.5, 0)   # the bone points along its Y axis
+		pb.add_child(cs)
+		if spec[3] == "hinge":
+			pb.joint_type = PhysicalBone3D.JOINT_TYPE_HINGE
+			pb.set("joint_constraints/angular_limit_enabled", true)
+			pb.set("joint_constraints/angular_limit_upper", 0.0)
+			pb.set("joint_constraints/angular_limit_lower", -130.0)
+		else:
+			pb.joint_type = PhysicalBone3D.JOINT_TYPE_CONE
+			pb.set("joint_constraints/swing_span", 55.0 if bname != "head" else 40.0)
+			pb.set("joint_constraints/twist_span", 30.0)
+		sim3d.add_child(pb)
+		pb.global_transform = skel.global_transform * skel.get_bone_global_pose(idx)
+		_phys_bones[bname] = pb
+	if _phys_bones.is_empty():
+		sim3d.queue_free()
+		return false
+	_phys = sim3d
+	return true
+
+
+## Physical bones take the pose the animation has now (they start from it, not from where they were left).
+func _sync_phys_bones() -> void:
+	var skel := _phys.get_skeleton()
+	if skel == null:
+		return
+	for n: String in _phys_bones:
+		var pb: PhysicalBone3D = _phys_bones[n]
+		pb.global_transform = skel.global_transform * skel.get_bone_global_pose(skel.find_bone(n))
+		pb.linear_velocity = Vector3.ZERO
+		pb.angular_velocity = Vector3.ZERO
+
+
+## Pushes the bodies one physics step later: right after the simulation starts the bodies are not in the physics
+## world yet and an impulse would be lost (the old ragdoll then fell like a plank). kicks = [[body, velocity]].
+func _push_later(kicks: Array) -> void:
+	await get_tree().physics_frame
+	for k: Array in kicks:
+		var pb: PhysicalBone3D = k[0]
+		if is_instance_valid(pb):
+			pb.linear_velocity += k[1]
+
+
+## Partial ragdoll: fully limp for _phys_hold, then the animation takes the part back over _phys_back.
+func _advance_phys(dt: float) -> void:
+	if _phys_t < 0.0 or _ragdoll:
+		return
+	_phys_t += dt
+	var k := clampf((_phys_t - _phys_hold) / _phys_back, 0.0, 1.0)
+	_phys.influence = 1.0 - k * k * (3.0 - 2.0 * k)
+	if k >= 1.0:
+		_phys.physical_bones_stop_simulation()
+		_phys.active = false
+		_phys.influence = 1.0
+		_phys_t = -1.0
 
 
 ## Step in: rises to 1 at the contact, then returns.
@@ -705,6 +874,7 @@ func sync(u: Sim.Unit, delta: float, sim_running: bool, time_scale: float) -> vo
 	rotation.y = yaw_for(u.face)
 	if _recoil != null:
 		_recoil.advance(0.0 if frozen else ts)
+	_advance_phys(ts)
 	if _contact != null:
 		_contact.visible = u.alive()
 
@@ -747,6 +917,10 @@ func sync(u: Sim.Unit, delta: float, sim_running: bool, time_scale: float) -> vo
 					_play_once(_anim_block if block else _anim_hit, time_scale)
 			if not frozen:
 				_oneshot_t -= delta * time_scale
+				if _oneshot_t <= 0.0 and _recover_after != "":
+					var rec := _recover_after
+					_recover_after = ""
+					_play_once(rec, time_scale)   # the blade comes back to guard (attack chains)
 			_fight_t -= delta * time_scale
 		_prev_atk = u.atk
 		_prev_hit = u.hit
@@ -808,67 +982,28 @@ func _start_ragdoll(u: Sim.Unit) -> void:
 
 
 func _knight_ragdoll(push: Vector3) -> bool:
-	var skels := _figure.find_children("*", "Skeleton3D", true, false)
-	if skels.is_empty():
+	if not _ensure_phys():
 		return false
-	var skel := skels[0] as Skeleton3D
+	if _phys_t >= 0.0:
+		_phys.physical_bones_stop_simulation()
+		_phys_t = -1.0
+	_sync_phys_bones()   # the fall starts from the pose the animation has right now
 	if anim != null:
 		anim.pause()
 		anim.active = false
-	var sim3d := PhysicalBoneSimulator3D.new()
-	skel.add_child(sim3d)
-	var made: Array[PhysicalBone3D] = []
-	for spec: Array in RAGDOLL:
-		var bname: String = spec[0]
-		var idx := skel.find_bone(bname)
-		if idx < 0:
-			continue
-		var pb := PhysicalBone3D.new()
-		pb.name = "PB_" + bname
-		pb.bone_name = bname
-		pb.mass = float(spec[2])
-		pb.linear_damp = 0.6
-		pb.angular_damp = 3.0
-		pb.friction = 0.9
-		pb.collision_layer = RAGDOLL_LAYER
-		pb.collision_mask = 1
-		# bone length = distance to its first child (in the rest pose)
-		var length := 0.2
-		var kids := skel.get_bone_children(idx)
-		if not kids.is_empty():
-			length = maxf(skel.get_bone_rest(kids[0]).origin.length(), 0.08)
-		var r: float = spec[1]
-		var cs := CollisionShape3D.new()
-		if bname == "head":
-			var sp := SphereShape3D.new()
-			sp.radius = r
-			cs.shape = sp
-		else:
-			var cap := CapsuleShape3D.new()
-			cap.radius = r
-			cap.height = maxf(length, r * 2.0 + 0.01)
-			cs.shape = cap
-		cs.position = Vector3(0, length * 0.5, 0)   # the bone points along its Y axis
-		pb.add_child(cs)
-		if spec[3] == "hinge":
-			pb.joint_type = PhysicalBone3D.JOINT_TYPE_HINGE
-			pb.set("joint_constraints/angular_limit_enabled", true)
-			pb.set("joint_constraints/angular_limit_upper", 0.0)
-			pb.set("joint_constraints/angular_limit_lower", -120.0)
-		else:
-			pb.joint_type = PhysicalBone3D.JOINT_TYPE_CONE
-			pb.set("joint_constraints/swing_span", 40.0)
-			pb.set("joint_constraints/twist_span", 25.0)
-		sim3d.add_child(pb)
-		pb.global_transform = skel.global_transform * skel.get_bone_global_pose(idx)
-		made.append(pb)
-	if made.is_empty():
-		sim3d.queue_free()
-		return false
-	sim3d.physical_bones_start_simulation()
-	for pb in made:
-		var w := 1.0 if pb.bone_name.begins_with("spine") or pb.bone_name == "head" else 0.5
-		pb.apply_central_impulse((push * 3.5 + Vector3(0, 0.8, 0)) * pb.mass * w)
+	_phys.active = true
+	_phys.influence = 1.0
+	_phys.physical_bones_start_simulation()
+	# the struck part takes the blow, the rest follows less: the body falls the way the blow went
+	var lead: Dictionary = PHYS_ZONES.get(_death_zone, PHYS_ZONES["torso"])
+	var kicks: Array = []
+	for n: String in _phys_bones:
+		var pb: PhysicalBone3D = _phys_bones[n]
+		var w := 0.45 if n.begins_with("spine") or n == "pelvis" or n == "head" else 0.25
+		if lead.has(n):
+			w = maxf(w, float(lead[n]))
+		kicks.append([pb, (push * 3.5 * w + Vector3(0, 0.6, 0))])
+	_push_later(kicks)
 	return true
 
 
