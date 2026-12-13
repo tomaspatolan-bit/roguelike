@@ -14,7 +14,7 @@
 	},
 	"lunge": 0.2,
 	"flash_alpha": 0.85,
-	"trail": {"life": 0.14, "width_from": 0.35, "color": "#fff4dc", "alpha": 0.75, "before": 0.09, "after": 0.05},
+	"trail": {"life": 0.1, "width_from": 0.55, "color": "#fff4dc", "alpha": 0.6, "before": 0.09, "after": 0.05},
 	"shake": {"max_offset": 0.35, "max_roll": 1.2, "decay": 2.2, "freq": 26.0},
 	"sound": {"volume_db": -4.0, "whoosh": true}
 }

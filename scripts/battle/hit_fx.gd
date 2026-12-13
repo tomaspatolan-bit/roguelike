@@ -138,14 +138,19 @@ func impact(att: UnitView, tg: UnitView, t: Dictionary, time_scale: float, kill:
 			tg.recoil(dir, float(t.get("recoil", 0.0)) * (0.5 if blocked else 1.0))
 		if on["knockback"]:
 			tg.knock(dir, float(t.get("knockback", 0.0)) * (0.6 if blocked else 1.0))
+	# spray follows the swing (along the blade's path), a little back towards the attacker and up
+	var swing := _swing_dir(att)
+	if swing == Vector3.ZERO:
+		swing = Vector3.UP.cross(dir).normalized()
+	var spray := (swing * 0.85 - dir * 0.35 + Vector3(0, 0.45, 0)).normalized()
 	if on["sparks"]:
 		var n := int(t.get("sparks", 0)) * (2 if blocked else 1)
 		if n > 0:
-			_sparks(point, dir, n)
+			_sparks(point, spray, n)
 	if on["blood"] and not blocked:
 		var nb := int(t.get("blood", 0))
 		if nb > 0:
-			_blood(point, dir, nb)
+			_blood(point, spray, nb)
 	if on["stain"] and not blocked:
 		var st := float(t.get("stain", 0.0))
 		if st > 0.0:
@@ -156,6 +161,18 @@ func impact(att: UnitView, tg: UnitView, t: Dictionary, time_scale: float, kill:
 	if on["sound"]:
 		var heavy := float(t.get("hitstop", 0.0)) >= 0.1
 		_play("clang" if blocked else ("cut_heavy" if heavy else "cut"), 0.0, 0.1)
+
+
+## Direction the attacker's blade travels now (from its trail samples), or zero.
+func _swing_dir(att: UnitView) -> Vector3:
+	for e: Array in _trails:
+		if e[0] == att:
+			var s: Array = e[2]
+			if s.size() >= 2:
+				var v: Vector3 = (s[s.size() - 1][1] as Vector3) - (s[s.size() - 2][1] as Vector3)
+				if v.length() > 0.01:
+					return v.normalized()
+	return Vector3.ZERO
 
 
 ## Camera shake for this frame: [offset (camera right, up) in metres, roll in degrees]. Call once per frame.
@@ -275,10 +292,10 @@ func _sparks(point: Vector3, dir: Vector3, n: int) -> void:
 	p.explosiveness = 1.0
 	p.lifetime = 0.28
 	p.speed_scale = time_scale
-	p.direction = (dir + Vector3(0, 0.5, 0)).normalized()
-	p.spread = 55.0
-	p.initial_velocity_min = 4.0
-	p.initial_velocity_max = 9.0
+	p.direction = dir
+	p.spread = 38.0
+	p.initial_velocity_min = 2.5
+	p.initial_velocity_max = 6.0
 	p.gravity = Vector3(0, -9.0, 0)
 	p.damping_min = 4.0
 	p.damping_max = 8.0
@@ -305,10 +322,10 @@ func _blood(point: Vector3, dir: Vector3, n: int) -> void:
 	p.explosiveness = 0.9
 	p.lifetime = 0.55
 	p.speed_scale = time_scale
-	p.direction = (dir + Vector3(0, 0.7, 0)).normalized()
-	p.spread = 35.0
-	p.initial_velocity_min = 1.8
-	p.initial_velocity_max = 3.8
+	p.direction = (dir + Vector3(0, 0.25, 0)).normalized()
+	p.spread = 30.0
+	p.initial_velocity_min = 1.4
+	p.initial_velocity_max = 3.2
 	p.gravity = Vector3(0, -11.0, 0)
 	p.scale_amount_min = 0.5
 	p.scale_amount_max = 1.4

@@ -255,7 +255,7 @@ func set_camera(m: String) -> void:
 			_dist = 4.2
 			_target = mid + Vector3(0, 1.0, 0)
 		_:
-			_yaw = deg_to_rad(58.0)
+			_yaw = deg_to_rad(105.0)
 			_pitch = deg_to_rad(14.0)
 			_dist = 5.2
 			_target = mid + Vector3(0, 1.0, 0)
