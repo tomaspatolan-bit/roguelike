@@ -12,7 +12,8 @@
 		"heavy": {"hitstop": 0.11, "flash": 0.09, "reaction": "A_Tank_UAL_Knockback", "reaction_from": 0.05, "recoil": 16.0, "knockback": 0.45, "sparks": 22, "blood": 9, "stain": 0.35, "shake": 0.22, "slowmo": 0.0},
 		"kill": {"hitstop": 0.15, "flash": 0.1, "reaction": "", "reaction_from": 0.0, "recoil": 0.0, "knockback": 0.0, "sparks": 30, "blood": 16, "stain": 0.6, "shake": 0.4, "slowmo": 0.0, "ragdoll_push": 6.0}
 	},
-	"lunge": 0.28,
+	"lunge": 0.2,
+	"flash_alpha": 0.85,
 	"trail": {"life": 0.14, "width_from": 0.35, "color": "#fff4dc", "alpha": 0.75, "before": 0.09, "after": 0.05},
 	"shake": {"max_offset": 0.35, "max_roll": 1.2, "decay": 2.2, "freq": 26.0},
 	"sound": {"volume_db": -4.0, "whoosh": true}

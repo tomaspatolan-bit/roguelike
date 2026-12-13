@@ -103,7 +103,7 @@ func contact_time(view: UnitView, a_name: String) -> float:
 ## Attack starts: the attacker steps in to the contact, the trail and the whoosh are timed by it.
 func attack(att: UnitView, a_name: String, time_scale: float) -> float:
 	var c := contact_time(att, a_name)
-	att.play_attack(a_name, time_scale, c, float(cfg.get("lunge", 0.28)) if on["lunge"] else 0.0)
+	att.play_attack(a_name, time_scale, c, float(cfg.get("lunge", 0.2)) if on["lunge"] else 0.0)
 	var tr: Dictionary = cfg.get("trail", {})
 	if on["trail"]:
 		var before := float(tr.get("before", 0.09))
@@ -119,18 +119,16 @@ func impact(att: UnitView, tg: UnitView, t: Dictionary, time_scale: float, kill:
 	var dir := tg.global_position - att.global_position
 	dir.y = 0.0
 	dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
-	var point := tg.global_position + Vector3(0, 1.1 * tg.scale.y, 0) - dir * 0.22
-	var bp := att.blade_points()
-	if not bp.is_empty():
-		var tip: Vector3 = bp[1]
-		if tip.distance_to(point) < 0.9:
-			point = point.lerp(tip, 0.5)   # where the blade really is, kept near the body
+	# on the body's surface facing the attacker, at the chest (the blade tip may be anywhere in its arc)
+	var side := Vector3.UP.cross(dir).normalized() * randf_range(-0.12, 0.12)
+	var point := tg.global_position + Vector3(0, 1.05 * tg.scale.y, 0) - dir * 0.28 + side
 	if on["hitstop"]:
 		var hs := float(t.get("hitstop", 0.0))
 		att.freeze(hs)
 		tg.freeze(hs)
 	if on["flash"]:
-		tg.flash_hit(float(t.get("flash", 0.0)), Color(1, 1, 1, 0.9) if not blocked else Color(1.0, 0.92, 0.7, 0.6))
+		var fa := float(cfg.get("flash_alpha", 0.85))
+		tg.flash_hit(float(t.get("flash", 0.0)), Color(1, 1, 1, fa) if not blocked else Color(1.0, 0.92, 0.7, fa * 0.6))
 	if kill:
 		tg.set_death_push(dir, float(t.get("ragdoll_push", 6.0)))
 	else:
@@ -178,7 +176,7 @@ func shake_offset(delta: float) -> Array:
 
 func _process(delta: float) -> void:
 	for i in range(_delayed.size() - 1, -1, -1):
-		_delayed[i][0] -= delta * Engine.time_scale
+		_delayed[i][0] -= delta   # process delta already carries Engine.time_scale (lab slow motion)
 		if _delayed[i][0] <= 0.0:
 			var cb: Callable = _delayed[i][1]
 			_delayed.remove_at(i)
@@ -373,7 +371,7 @@ func _play(name: String, db: float, pitch_var: float) -> void:
 		if not p.playing:
 			p.stream = _sounds[name]
 			p.volume_db = vol + db
-			p.pitch_scale = maxf(0.2, (1.0 + randf_range(-pitch_var, pitch_var)) * clampf(time_scale, 0.35, 1.0))
+			p.pitch_scale = maxf(0.2, (1.0 + randf_range(-pitch_var, pitch_var)) * clampf(time_scale * Engine.time_scale, 0.35, 1.0))
 			p.play()
 			return
 

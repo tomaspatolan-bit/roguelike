@@ -16,7 +16,7 @@ signal back_pressed
 
 const SCENARIO := "most_pres_reku"
 const TANK_POS := Vector2(0.0, -3.2)
-const FOE_GAP := 1.25                      # distance of the brigand from the tank (m), within the tank's reach
+const FOE_GAP := 1.45                      # distance of the brigand from the tank (m), within the tank's reach
 const MODES := [["cycle", "Cycle: normal, normal, heavy … kill"], ["normal", "Normal only"], ["heavy", "Heavy only"], ["kill", "Kill only"]]
 const CYCLE := ["normal", "normal", "heavy", "normal", "normal", "heavy", "kill"]
 const SPEEDS := [0.1, 0.25, 0.5, 1.0]
@@ -255,9 +255,9 @@ func set_camera(m: String) -> void:
 			_dist = 4.2
 			_target = mid + Vector3(0, 1.0, 0)
 		_:
-			_yaw = deg_to_rad(35.0)
+			_yaw = deg_to_rad(58.0)
 			_pitch = deg_to_rad(14.0)
-			_dist = 5.0
+			_dist = 5.2
 			_target = mid + Vector3(0, 1.0, 0)
 	_apply_cam()
 
@@ -438,7 +438,8 @@ func _build_panel() -> void:
 	var shk: Dictionary = fx.cfg.get("shake", {})
 	var snd: Dictionary = fx.cfg.get("sound", {})
 	var shared := [
-		["Step in", 0.0, 0.7, 0.01, float(fx.cfg.get("lunge", 0.28)), "m", "lunge"],
+		["Step in", 0.0, 0.7, 0.01, float(fx.cfg.get("lunge", 0.2)), "m", "lunge"],
+		["Flash strength", 0.0, 1.0, 0.05, float(fx.cfg.get("flash_alpha", 0.85)), "", "flash_alpha"],
 		["Trail life", 0.03, 0.4, 0.01, float(trl.get("life", 0.14)), "ms", "trail.life"],
 		["Trail alpha", 0.0, 1.0, 0.05, float(trl.get("alpha", 0.75)), "", "trail.alpha"],
 		["Shake max", 0.0, 1.0, 0.01, float(shk.get("max_offset", 0.35)), "m", "shake.max_offset"],
@@ -543,7 +544,7 @@ func _refresh_sliders() -> void:
 			(e[0] as HSlider).set_value_no_signal(float(t.get(key, 0.0)))
 			(e[1] as Label).text = _fmt(float(t.get(key, 0.0)), String(e[2]))
 	for key: String in _sliders.keys():
-		if "." in key or key == "lunge":
+		if "." in key or key in ["lunge", "flash_alpha"]:
 			var val := 0.0
 			if "." in key:
 				var parts := key.split(".")
