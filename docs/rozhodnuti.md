@@ -2,18 +2,18 @@
 
 Nejnovější nahoře. Každé rozhodnutí: datum (formát DD.MM.RRRR), co, proč. Kopie je v projektu Roguelike v Claude (`claude/rozhodnuti.md`).
 
+## 13.12.2026 – Pocit zásahu se ladí v Hit labu
+- **Zásah má vrstvy, které jdou zvlášť vypnout a ladit:** hitstop, flash, reakce, cuknutí páteře, knockback, výpad do kontaktu, stopa čepele, jiskry, krev a skvrna, shake, zvuk. Tři úrovně (normální, silný, smrt), čísla v `data/hit_feel.json`. Tom: „cílem je cítit ten útok na straně uživatele, než že se jen provede útok a odeberou HP“.
+- **Ladí se odděleně v Sandboxu (Hit lab) na tankovi,** pak se totéž zapne v bitvě (Tom: „oddělil bych to v sandboxu, abychom si to mohli perma přehrávat dokola“). Je to jen obraz a zvuk, pravidla boje se nemění.
+- **V bitvě bude hierarchie:** shake a výrazné efekty jen u silných zásahů a smrti, ne u každé rány, jinak je bojiště s 15–25 jednotkami nečitelné. Zásahy do hrdinů dostanou víc než nepřítel do nepřítele.
+- Zjištěno: simulace ubere zdraví ve chvíli, kdy útok začne, čepel dopadne až o 0,2–0,5 s později; v bitvě se to musí sladit, než tam efekty zapneme.
+
 ## 11.12.2026 – Audit podle Blender skillů
 - **Lučištník má borovou zeleň `#27705E`** místo trávově zelené `#3C8A4C`. Na trávě dioramatu splýval (kontrast 2,0, odstín jen 36° od trávy), teď kontrast 2,8 a odstín 69°. Role zůstává zelená, jen modřejší a tmavší. Jezdec má kontrast s trávou 1,1, nechávám: nese ho kůň a obrys.
 - **Smazáno 16 starých modelů** (první generace postav, hladký pilot tanka a koně, starý druhý velitel). Nic je nenačítá; skripty, které je stavěly, zůstávají, kdyby bylo potřeba se k nim vrátit. `SK_Knight.glb` zůstává jako záložní model.
 - **Prostředí se slučuje do pár sítí** (1 413 → 144 vykreslení na Mostě přes řeku) a chůze se zpomaluje podle velikosti postavy.
 - **Les a domy jsou součást dioramatu.** Brod a les, Lesní ves a Závěrečná bitva přešly na nový vzhled (ráno, odpoledne, odpoledne). Domy Lesní vsi jsou dál jen dekorace, simulace o nich neví (jako dřív).
 - Rozhodl Claude na Tomovo „jdi na to“ (Tom může vrátit). Těžký úder Kuna čeká na průchod animacemi.
-
-## 13.12.2026 – Pocit zásahu se ladí v Hit labu
-- **Zásah má vrstvy, které jdou zvlášť vypnout a ladit:** hitstop, flash, reakce, cuknutí páteře, knockback, výpad do kontaktu, stopa čepele, jiskry, krev a skvrna, shake, zvuk. Tři úrovně (normální, silný, smrt), čísla v `data/hit_feel.json`. Tom: „cílem je cítit ten útok na straně uživatele, než že se jen provede útok a odeberou HP“.
-- **Ladí se odděleně v Sandboxu (Hit lab) na tankovi,** pak se totéž zapne v bitvě (Tom: „oddělil bych to v sandboxu, abychom si to mohli perma přehrávat dokola“). Je to jen obraz a zvuk, pravidla boje se nemění.
-- **V bitvě bude hierarchie:** shake a výrazné efekty jen u silných zásahů a smrti, ne u každé rány, jinak je bojiště s 15–25 jednotkami nečitelné. Zásahy do hrdinů dostanou víc než nepřítel do nepřítele.
-- Zjištěno: simulace ubere zdraví ve chvíli, kdy útok začne, čepel dopadne až o 0,2–0,5 s později; v bitvě se to musí sladit, než tam efekty zapneme.
 
 ## 17.11.2026 – Velitelé podle postavy
 - **Každý velitel má vlastní postavu a profil, který z ní plyne** (Tom: „rozlišíme ty bosse, klidně i hmotností, šířkou, výškou, stats“; „budeme se muset lišit hlavně v gameplayi“). Obrys má hráči napovědět, jak s velitelem bojovat, dřív než si přečte kartu. Podporuje pilíř Velíš rodu: hráč volí, kterého hrdinu na koho pošle.
