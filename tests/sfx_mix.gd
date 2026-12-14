@@ -1,6 +1,7 @@
 extends SceneTree
 ## Sound mix (scripts/battle/sfx.gd): buses with a compressor and a limiter, budget per category with the least
-## important pushed out, merging of blows that land together, variants never twice in a row, silent priority.
+## important pushed out, merging of blows that land together, variants never twice in a row, silent priority,
+## no deep bass on the small sounds, the sound of the fight rising and falling with the fighting.
 ## Run: godot --headless --path . --script res://tests/sfx_mix.gd
 
 const Sfx := preload("res://scripts/battle/sfx.gd")
@@ -61,5 +62,21 @@ func _run() -> void:
 			repeat = true
 		last = st
 	_check(not repeat and (s2._streams["cut"] as Array).size() >= 3, "Varianty: nikdy dvakrát stejná za sebou")
+	# the sound of the fight follows how many fight; the small sounds lose their deep bass
+	var si := AudioServer.get_bus_index(Sfx.BUS_SMALL)
+	var has_hp := false
+	for k in AudioServer.get_bus_effect_count(si):
+		if AudioServer.get_bus_effect(si, k) is AudioEffectHighPassFilter:
+			has_hp = true
+	_check(has_hp, "Drobné zvuky bez hlubokých basů (high-pass)")
+	s2.bed_target = 1.0
+	for i in 60:
+		await process_frame
+		s2._process(1.0 / 60.0)
+	_check(s2._bed.playing and s2._bed_level > 0.5, "Vřava: s bojem zesílí (%.2f)" % s2._bed_level)
+	s2.bed_target = 0.0
+	for i in 240:
+		s2._process(1.0 / 60.0)
+	_check(not s2._bed.playing, "Vřava: bez boje utichne")
 	print("VÝSLEDEK: %s" % ("OK" if fails.is_empty() else "CHYBA " + ", ".join(fails)))
 	quit(0 if fails.is_empty() else 1)

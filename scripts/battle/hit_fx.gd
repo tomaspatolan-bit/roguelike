@@ -198,7 +198,7 @@ func impact(att: UnitView, tg: UnitView, t: Dictionary, time_scale: float, kill:
 			_later(0.25, func() -> void: _stain(gp, st))
 	if on["shake"]:
 		trauma = minf(1.0, trauma + float(t.get("shake", 0.0)))
-	if on["sound"]:
+	if on["sound"] and bool(t.get("sound", true)):
 		var heavy := float(t.get("hitstop", 0.0)) >= 0.1
 		sfx.play("clang" if blocked else ("cut_heavy" if heavy else "cut"), point, int(t.get("prio", 3)))
 

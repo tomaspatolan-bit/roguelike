@@ -1176,6 +1176,8 @@ func _process(delta: float) -> void:
 		_flush_events()
 
 	fx.time_scale = speed
+	fx.sfx.bed_target = _fight_level() if running else 0.0
+	fx.sfx.bed_pause(not running and phase != Phase.OVER)
 	PhysicsServer3D.set_active(running or phase == Phase.OVER)   # the fallen stop falling in a pause
 	for u in sim.units:
 		(views[u.id] as UnitView).sync(u, delta, running, speed)
@@ -1264,6 +1266,17 @@ func _flush_events() -> void:
 		_refresh_panel()
 
 
+## How loud the fight sounds: units that struck or were struck in the last 1.5 s and stand on screen, against
+## `bed.full_at` (data/hit_feel.json `sound`).
+func _fight_level() -> float:
+	var n := 0
+	for u in sim.units:
+		if u.alive() and sim.t - u.combat_t < 1.5 and views.has(u.id) and cam.is_position_in_frustum((views[u.id] as Node3D).global_position):
+			n += 1
+	var full := float(((fx.cfg.get("sound", {}) as Dictionary).get("bed", {}) as Dictionary).get("full_at", 12.0))
+	return clampf(float(n) / full, 0.0, 1.0)
+
+
 ## A blow starts: the attack animation (the unit's chain step from hit_feel `chains`) fitted to the windup.
 func _swing_fx(ev: Dictionary) -> void:
 	var v: UnitView = views.get(String(ev["id"]))
@@ -1277,8 +1290,9 @@ func _swing_fx(ev: Dictionary) -> void:
 	if not attacks.is_empty():
 		a_name = String(attacks[int(ev.get("step", 0)) % attacks.size()])
 		recover = String((ch.get("recover", {}) as Dictionary).get(a_name, ""))
-	# swing sound: heroes always (low priority), enemies only on screen and only when a voice is free
-	var whoosh := 1 if u.side == Sim.SIDE_KNIGHT else (0 if cam.is_position_in_frustum(v.global_position) else -1)
+	# swing sound only for the heavy blow of a chain (a swing of every unit would swamp the fight; the fight bed
+	# carries the ordinary blows)
+	var whoosh := 2 if bool(ev.get("heavy", false)) else -1
 	fx.attack(v, a_name, speed, recover, float(ev.get("windup", -1.0)), whoosh)
 
 
@@ -1339,6 +1353,9 @@ func _strike_fx(ev: Dictionary) -> void:
 	elif ranged:
 		prio = 1
 	t["prio"] = prio
+	# a sound of its own only for what matters (selected heroes' blows, blows on heroes, heavy blows, kills);
+	# the ordinary blows are in the fight bed
+	t["sound"] = prio >= 3 or selection.has(att.id)
 	fx.impact(av, tv, t, speed, kill, blocked, zone_hint)
 
 

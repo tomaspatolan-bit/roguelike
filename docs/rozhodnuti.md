@@ -4,6 +4,7 @@ Nejnovější nahoře. Každé rozhodnutí: datum (formát DD.MM.RRRR), co, pro�
 
 ## 14.12.2026 – Zvuk má hierarchii
 - **Zvuky boje jdou přes mix se stejnou logikou jako efekty** (Tom: zvuky se v bitvě „hrozně overlappují“, kvalita nahrávek to nespraví): přednost mají rány, kde jde o hrdinu, silné rány a smrti; každá kategorie má rozpočet a vytlačí nejméně důležitý zvuk; rány v jednu chvíli se slijí; zvuk má polohu a mimo obraz je tišší; varianty se střídají; sběrnice s kompresorem a limiterem a ztišení drobných zvuků pod velkým momentem. Švih slyšet jen u hrdinů, u nepřátel jen na obrazovce a když je volno. Po review v bitvě se rozhodne, co dál.
+- **V bitvě zvuk jako v RTS, ne jako v duelu** (Tom po poslechu: „pořád overwhelming“, nejvíc švih u každé postavy a hluboká rána; „asi systém pro soulsovky, kde jsou 1 on 1 duely“): běžné rány nese vřava, smyčka boje, jejíž hlasitost roste s počtem bojujících na obrazovce. Vlastní zvuk mají jen rány vybraných hrdinů, rány do hrdinů, silné rány a smrti; švih jen silný úder. Běžná rána je krátká a bez basů, hluboký úder jen silná rána a smrt. Detail jednotlivých ran zůstává v Hit labu a pro finishery.
 
 ## 13.12.2026 – Pocit zásahu se ladí v Hit labu
 - **Zásah má vrstvy, které jdou zvlášť vypnout a ladit:** hitstop, flash, reakce, cuknutí páteře, knockback, výpad do kontaktu, stopa čepele, jiskry, krev a skvrna, shake, zvuk. Tři úrovně (normální, silný, smrt), čísla v `data/hit_feel.json`. Tom: „cílem je cítit ten útok na straně uživatele, než že se jen provede útok a odeberou HP“.

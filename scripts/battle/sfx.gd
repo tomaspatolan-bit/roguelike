@@ -24,6 +24,9 @@ var _pool: Array[AudioStreamPlayer3D] = []
 var _info: Dictionary = {}        # player -> {cat, prio, t, base_db}
 var _clock := 0.0
 var _duck_t := 0.0
+var _bed: AudioStreamPlayer = null   # the sound of the fight: a loop whose loudness follows how many fight
+var _bed_level := 0.0                # 0..1, smoothed
+var bed_target := 0.0                # 0..1, set by the battle every frame (fighting units near the camera)
 var played := 0                   # sounds started (test, info)
 var merged := 0                   # blows merged into a sound already playing
 var dropped := 0                  # sounds not played (budget full of more important ones)
@@ -40,8 +43,16 @@ func _ready() -> void:
 		p.max_distance = float(_cfg("max_distance", 90.0))
 		p.panning_strength = 0.8
 		p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+		# far away a sound loses its highs too, not just loudness
+		p.attenuation_filter_cutoff_hz = float(_cfg("far_cutoff_hz", 3500.0))
+		p.attenuation_filter_db = -18.0
 		add_child(p)
 		_pool.append(p)
+	_bed = AudioStreamPlayer.new()
+	_bed.bus = BUS_SMALL
+	_bed.stream = _make_bed()
+	_bed.volume_db = -80.0
+	add_child(_bed)
 	var nv := int(_cfg("variants", 4))
 	for name: String in CATEGORY:
 		_streams[name] = _load_or_synth(name, nv)
@@ -72,6 +83,10 @@ static func _ensure_buses() -> void:
 		var j := AudioServer.bus_count - 1
 		AudioServer.set_bus_name(j, BUS_SMALL)
 		AudioServer.set_bus_send(j, BUS)
+		# the small sounds keep no deep bass (it piles up into a hum); the big moments keep theirs on SFX
+		var hp := AudioEffectHighPassFilter.new()
+		hp.cutoff_hz = 140.0
+		AudioServer.add_bus_effect(j, hp)
 
 
 func _process(delta: float) -> void:
@@ -83,6 +98,31 @@ func _process(delta: float) -> void:
 		var target := float(_cfg("duck_db", -6.0)) if _duck_t > 0.0 else 0.0
 		var now := AudioServer.get_bus_volume_db(j)
 		AudioServer.set_bus_volume_db(j, lerpf(now, target, minf(1.0, delta * (30.0 if target < now else 6.0))))
+	_update_bed(delta)
+
+
+## The sound of the fight: loudness follows bed_target (0 = silence, 1 = a full melee near the camera), rising faster
+## than it falls; under -50 dB it stops.
+func _update_bed(delta: float) -> void:
+	if _bed == null:
+		return
+	var b: Dictionary = _cfg("bed", {})
+	var rate := float(b.get("attack", 1.5)) if bed_target > _bed_level else float(b.get("release", 0.6))
+	_bed_level = move_toward(_bed_level, clampf(bed_target, 0.0, 1.0), delta * rate)
+	if _bed_level <= 0.01:
+		if _bed.playing:
+			_bed.stop()
+		return
+	if not _bed.playing:
+		_bed.play(randf() * 3.0)
+	_bed.volume_db = float(b.get("max_db", -12.0)) + float(_cfg("volume_db", -4.0)) + linear_to_db(sqrt(_bed_level))
+	_bed.pitch_scale = clampf(time_scale * Engine.time_scale, 0.5, 1.0)
+
+
+## Stops the sound of the fight (pause, end of the battle) without fading.
+func bed_pause(paused: bool) -> void:
+	if _bed != null:
+		_bed.stream_paused = paused
 
 
 ## Plays sound `name` at `pos` with priority `prio` (0 = only if nothing else plays in its category, 5 = a hero's
@@ -230,19 +270,63 @@ static func _to_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
 	return w
 
 
-## Blow: a short crack of noise, a low body thump; metal = ringing partials. Variant v shifts the noise, the body
-## pitch and the decays, so two blows never sound the same.
-static func _synth_impact(heavy: bool, metal: bool, v: int = 0) -> AudioStreamWAV:
+## The fight from a distance, 4 s loop: a scuffle of low noise, clanks of metal, dull knocks and wood, at random.
+## Made seamless: events near the end wrap to the start.
+static func _make_bed() -> AudioStreamWAV:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = (11 if heavy else (23 if metal else 5)) * 97 + v * 131
-	var dur := 0.45 if metal else (0.3 if heavy else 0.22)
+	rng.seed = 41
+	var dur := 4.0
 	var n := int(dur * RATE)
 	var out := PackedFloat32Array()
 	out.resize(n)
 	var lp := 0.0
-	var f0 := (70.0 if heavy else 95.0) * rng.randf_range(0.85, 1.15)
-	var crack_d := (0.02 if heavy else 0.012) * rng.randf_range(0.8, 1.3)
-	var body_d := (0.09 if heavy else 0.055) * rng.randf_range(0.85, 1.2)
+	var env := 0.5
+	for i in n:   # scuffle: brown-ish noise with a slow wobble
+		lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.06
+		if i % 2205 == 0:
+			env = rng.randf_range(0.25, 0.7)
+		out[i] = lp * env * 0.5
+	var events := int(dur * 11.0)
+	for e in events:
+		var start := rng.randi() % n
+		var kind := rng.randf()
+		var amp := rng.randf_range(0.08, 0.3)
+		var length := int(RATE * (0.12 if kind < 0.5 else 0.06))
+		var f1 := rng.randf_range(1600.0, 3800.0)
+		var f2 := f1 * rng.randf_range(1.35, 1.6)
+		var fk := rng.randf_range(180.0, 320.0)
+		var nz := 0.0
+		for k in length:
+			var t := float(k) / RATE
+			var v := 0.0
+			if kind < 0.5:   # metal clank
+				v = (sin(TAU * f1 * t) * 0.6 + sin(TAU * f2 * t) * 0.4) * exp(-t / 0.035)
+			else:   # knock: a short mid thud with a little noise
+				nz += (rng.randf_range(-1.0, 1.0) - nz) * 0.4
+				v = (sin(TAU * fk * t) * 0.7 + nz * 0.5) * exp(-t / 0.018)
+			var idx := (start + k) % n
+			out[idx] += v * amp
+	var w := _to_wav(out)
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_begin = 0
+	w.loop_end = n
+	return w
+
+
+## Blow: a short crack of noise, a body knock; metal = ringing partials. A normal blow is short and mid-range (no
+## deep bass: overlapping basses hum); the heavy one keeps the low thump. Variant v shifts the noise, the body
+## pitch and the decays, so two blows never sound the same.
+static func _synth_impact(heavy: bool, metal: bool, v: int = 0) -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = (11 if heavy else (23 if metal else 5)) * 97 + v * 131
+	var dur := 0.45 if metal else (0.3 if heavy else 0.12)
+	var n := int(dur * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var lp := 0.0
+	var f0 := (70.0 if heavy else 230.0) * rng.randf_range(0.85, 1.15)
+	var crack_d := (0.02 if heavy else 0.01) * rng.randf_range(0.8, 1.3)
+	var body_d := (0.09 if heavy else 0.022) * rng.randf_range(0.85, 1.2)
 	var lpk := (0.55 if metal else 0.3) * rng.randf_range(0.8, 1.2)
 	var parts: Array = []
 	if metal:
@@ -254,7 +338,7 @@ static func _synth_impact(heavy: bool, metal: bool, v: int = 0) -> AudioStreamWA
 		lp += (rng.randf_range(-1.0, 1.0) - lp) * lpk
 		var crack := lp * exp(-t / crack_d) * 0.9
 		phase += TAU * f0 * (1.0 + 0.8 * exp(-t / 0.02)) / RATE
-		var thump := sin(phase) * exp(-t / body_d) * (1.0 if heavy else 0.75)
+		var thump := sin(phase) * exp(-t / body_d) * (1.0 if heavy else 0.55)
 		var ring := 0.0
 		for pr: Array in parts:
 			ring += sin(TAU * float(pr[0]) * t) * exp(-t / float(pr[1])) * float(pr[2])

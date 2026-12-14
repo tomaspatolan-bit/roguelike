@@ -106,7 +106,7 @@
 		"_doc": "Mix: voices = players in all; budget = most sounds of a category at once; merge_ms = blows of a category this close become one sound; unit_size and max_distance = 3D falloff (m); offscreen_db = off-screen sounds quieter by; pitch_var and vol_var_db = variation; duck_db and duck_time = small sounds dip under a big moment (priority 4+).",
 		"voices": 12,
 		"budget": {
-			"impact": 4,
+			"impact": 3,
 			"whoosh": 2,
 			"clang": 2
 		},
@@ -118,7 +118,15 @@
 		"vol_var_db": 2.0,
 		"variants": 4,
 		"duck_db": -6.0,
-		"duck_time": 0.3
+		"duck_time": 0.3,
+		"bed": {
+			"_doc": "Sound of the fight (loop): max_db at full_at fighting units on screen; attack and release = how fast it rises and falls (per s).",
+			"max_db": -12.0,
+			"full_at": 12,
+			"attack": 1.5,
+			"release": 0.6
+		},
+		"far_cutoff_hz": 3500.0
 	},
 	"zone_reaction": {
 		"_doc": "Reaction animation by where the blow landed (tier reaction \"zone\").",
