@@ -2,6 +2,9 @@
 
 Nejnovější nahoře. Každé rozhodnutí: datum (formát DD.MM.RRRR), co, proč. Kopie je v projektu Roguelike v Claude (`claude/rozhodnuti.md`).
 
+## 14.12.2026 – Zvuk má hierarchii
+- **Zvuky boje jdou přes mix se stejnou logikou jako efekty** (Tom: zvuky se v bitvě „hrozně overlappují“, kvalita nahrávek to nespraví): přednost mají rány, kde jde o hrdinu, silné rány a smrti; každá kategorie má rozpočet a vytlačí nejméně důležitý zvuk; rány v jednu chvíli se slijí; zvuk má polohu a mimo obraz je tišší; varianty se střídají; sběrnice s kompresorem a limiterem a ztišení drobných zvuků pod velkým momentem. Švih slyšet jen u hrdinů, u nepřátel jen na obrazovce a když je volno. Po review v bitvě se rozhodne, co dál.
+
 ## 13.12.2026 – Pocit zásahu se ladí v Hit labu
 - **Zásah má vrstvy, které jdou zvlášť vypnout a ladit:** hitstop, flash, reakce, cuknutí páteře, knockback, výpad do kontaktu, stopa čepele, jiskry, krev a skvrna, shake, zvuk. Tři úrovně (normální, silný, smrt), čísla v `data/hit_feel.json`. Tom: „cílem je cítit ten útok na straně uživatele, než že se jen provede útok a odeberou HP“.
 - **Ladí se odděleně v Sandboxu (Hit lab) na tankovi,** pak se totéž zapne v bitvě (Tom: „oddělil bych to v sandboxu, abychom si to mohli perma přehrávat dokola“). Je to jen obraz a zvuk, pravidla boje se nemění.

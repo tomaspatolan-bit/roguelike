@@ -102,7 +102,23 @@
 	},
 	"sound": {
 		"volume_db": -4.0,
-		"whoosh": true
+		"whoosh": true,
+		"_doc": "Mix: voices = players in all; budget = most sounds of a category at once; merge_ms = blows of a category this close become one sound; unit_size and max_distance = 3D falloff (m); offscreen_db = off-screen sounds quieter by; pitch_var and vol_var_db = variation; duck_db and duck_time = small sounds dip under a big moment (priority 4+).",
+		"voices": 12,
+		"budget": {
+			"impact": 4,
+			"whoosh": 2,
+			"clang": 2
+		},
+		"merge_ms": 50,
+		"unit_size": 18.0,
+		"max_distance": 90.0,
+		"offscreen_db": -10.0,
+		"pitch_var": 0.15,
+		"vol_var_db": 2.0,
+		"variants": 4,
+		"duck_db": -6.0,
+		"duck_time": 0.3
 	},
 	"zone_reaction": {
 		"_doc": "Reaction animation by where the blow landed (tier reaction \"zone\").",

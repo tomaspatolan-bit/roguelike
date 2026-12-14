@@ -7,6 +7,7 @@ extends Node3D
 ## shake, sound. Tiers: normal, heavy, kill.
 
 const UnitView := preload("res://scripts/battle/unit_view.gd")
+const Sfx := preload("res://scripts/battle/sfx.gd")
 const CFG_PATH := "res://data/hit_feel.json"
 const LAYERS := ["hitstop", "flash", "reaction", "recoil", "physics", "knockback", "lunge", "trail", "sparks", "blood", "stain", "shake", "sound"]
 const ZONES := ["head", "torso", "arm_l", "arm_r", "legs"]
@@ -26,8 +27,7 @@ var _spark_mat: StandardMaterial3D
 var _blood_mesh: Mesh
 var _blood_mat: StandardMaterial3D
 var _stain_tex: Texture2D
-var _sounds: Dictionary = {}         # name -> AudioStreamWAV
-var _players: Array[AudioStreamPlayer] = []
+var sfx: Sfx                         # sound mix (priorities, budget, position, variants, buses)
 var _delayed: Array = []             # [time left, Callable]
 var time_scale := 1.0                # time scale of the owner (lab slow motion): delayed calls, trails and particles follow it
 
@@ -80,14 +80,10 @@ func _ready() -> void:
 	_blood_mat.albedo_color = Color("#6e0f12")
 	_blood_mat.roughness = 0.25
 	_stain_tex = _make_stain_texture()
-	for i in 6:
-		var p := AudioStreamPlayer.new()
-		add_child(p)
-		_players.append(p)
-	_sounds["cut"] = _synth_impact(false, false)
-	_sounds["cut_heavy"] = _synth_impact(true, false)
-	_sounds["clang"] = _synth_impact(false, true)
-	_sounds["whoosh"] = _synth_whoosh()
+	sfx = Sfx.new()
+	sfx.name = "Sfx"
+	sfx.cfg = cfg.get("sound", {})
+	add_child(sfx)
 
 
 ## Attack chain of a unit (data `chains` by unit key): {attacks: [...], recover: {attack: animation}, heavy_at: n}.
@@ -112,7 +108,8 @@ func contact_time(view: UnitView, a_name: String) -> float:
 ## Attack starts: the attacker steps in to the contact, the trail and the whoosh are timed by it.
 ## windup > 0 (battle): the simulation lands the blow after `windup` s, so the animation is sped up or slowed down
 ## (rate = its contact / windup) for its blade to land exactly then. Returns the contact time in battle seconds.
-func attack(att: UnitView, a_name: String, time_scale: float, recover: String = "", windup: float = -1.0) -> float:
+## whoosh = priority of the swing sound (-1 = silent: the battle gives it to heroes and units near the camera).
+func attack(att: UnitView, a_name: String, time_scale: float, recover: String = "", windup: float = -1.0, whoosh: int = 2) -> float:
 	var anim_c := contact_time(att, a_name)
 	var c := anim_c
 	var rate := 1.0
@@ -126,7 +123,9 @@ func attack(att: UnitView, a_name: String, time_scale: float, recover: String = 
 		var after := float(tr.get("after", 0.05))
 		_later(maxf(c - before, 0.0), func() -> void: _trails.append([att, before + after, []]))
 	if on["sound"] and bool((cfg.get("sound", {}) as Dictionary).get("whoosh", true)):
-		_later(maxf(c - 0.13, 0.0), func() -> void: _play("whoosh", -8.0, 0.08))
+		_later(maxf(c - 0.13, 0.0), func() -> void:
+			if is_instance_valid(att):
+				sfx.play("whoosh", att.global_position + Vector3(0, 1.2, 0), whoosh, -8.0))
 	return c
 
 
@@ -201,7 +200,7 @@ func impact(att: UnitView, tg: UnitView, t: Dictionary, time_scale: float, kill:
 		trauma = minf(1.0, trauma + float(t.get("shake", 0.0)))
 	if on["sound"]:
 		var heavy := float(t.get("hitstop", 0.0)) >= 0.1
-		_play("clang" if blocked else ("cut_heavy" if heavy else "cut"), 0.0, 0.1)
+		sfx.play("clang" if blocked else ("cut_heavy" if heavy else "cut"), point, int(t.get("prio", 3)))
 
 
 ## Where the blade lands on the target: the point of the blade nearest the target's vertical axis, in the target's
@@ -259,6 +258,8 @@ func shake_offset(delta: float) -> Array:
 
 
 func _process(delta: float) -> void:
+	if sfx != null:
+		sfx.time_scale = time_scale
 	for i in range(_delayed.size() - 1, -1, -1):
 		_delayed[i][0] -= delta   # process delta already carries Engine.time_scale (lab slow motion)
 		if _delayed[i][0] <= 0.0:
@@ -454,83 +455,3 @@ static func _make_stain_texture() -> Texture2D:
 			var a := clampf((1.0 - d + n) * 3.0, 0.0, 1.0) * 0.85
 			img.set_pixel(x, y, Color(1, 1, 1, a))
 	return ImageTexture.create_from_image(img)
-
-
-func _play(name: String, db: float, pitch_var: float) -> void:
-	if not _sounds.has(name):
-		return
-	var vol := float((cfg.get("sound", {}) as Dictionary).get("volume_db", -4.0))
-	for p in _players:
-		if not p.playing:
-			p.stream = _sounds[name]
-			p.volume_db = vol + db
-			p.pitch_scale = maxf(0.2, (1.0 + randf_range(-pitch_var, pitch_var)) * clampf(time_scale * Engine.time_scale, 0.35, 1.0))
-			p.play()
-			return
-
-
-# ---------------------------------------------------------------- placeholder sounds, generated (no audio assets yet)
-
-const RATE := 22050
-
-
-static func _to_wav(samples: PackedFloat32Array) -> AudioStreamWAV:
-	var bytes := PackedByteArray()
-	bytes.resize(samples.size() * 2)
-	for i in samples.size():
-		bytes.encode_s16(i * 2, int(clampf(samples[i], -1.0, 1.0) * 32000.0))
-	var w := AudioStreamWAV.new()
-	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = RATE
-	w.stereo = false
-	w.data = bytes
-	return w
-
-
-## Blow: a short crack of noise, a low body thump; metal = ringing partials (blocked on a shield or armour).
-static func _synth_impact(heavy: bool, metal: bool) -> AudioStreamWAV:
-	var dur := 0.45 if metal else (0.3 if heavy else 0.22)
-	var n := int(dur * RATE)
-	var out := PackedFloat32Array()
-	out.resize(n)
-	var lp := 0.0
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 11 if heavy else (23 if metal else 5)
-	var f0 := 70.0 if heavy else 95.0
-	var phase := 0.0
-	for i in n:
-		var t := float(i) / RATE
-		var noise := rng.randf_range(-1.0, 1.0)
-		lp += (noise - lp) * (0.55 if metal else 0.3)
-		var crack := lp * exp(-t / (0.012 if not heavy else 0.02)) * 0.9
-		var f := f0 * (1.0 + 0.8 * exp(-t / 0.02))
-		phase += TAU * f / RATE
-		var thump := sin(phase) * exp(-t / (0.09 if heavy else 0.055)) * (1.0 if heavy else 0.75)
-		var ring := 0.0
-		if metal:
-			for pr: Array in [[1730.0, 0.16, 0.35], [2710.0, 0.11, 0.3], [3950.0, 0.07, 0.22], [5230.0, 0.05, 0.15]]:
-				ring += sin(TAU * float(pr[0]) * t) * exp(-t / float(pr[1])) * float(pr[2])
-			thump *= 0.4
-		var s := crack + thump + ring
-		out[i] = s * 0.8 * minf(1.0, t / 0.0015)
-	return _to_wav(out)
-
-
-## Swing: band-limited noise swelling and fading over ~0.22 s.
-static func _synth_whoosh() -> AudioStreamWAV:
-	var dur := 0.24
-	var n := int(dur * RATE)
-	var out := PackedFloat32Array()
-	out.resize(n)
-	var lp1 := 0.0
-	var lp2 := 0.0
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 3
-	for i in n:
-		var t := float(i) / dur / RATE
-		var env := sin(PI * pow(t, 0.7)) ** 2
-		var a := 0.04 + 0.35 * env
-		lp1 += (rng.randf_range(-1.0, 1.0) - lp1) * a
-		lp2 += (lp1 - lp2) * a
-		out[i] = (lp1 - lp2) * env * 2.2
-	return _to_wav(out)

@@ -352,6 +352,7 @@ func save() -> String:
 
 func reload() -> void:
 	fx.cfg = HitFx.load_cfg()
+	fx.sfx.cfg = fx.cfg.get("sound", {})
 	_refresh_sliders()
 
 

@@ -1277,7 +1277,9 @@ func _swing_fx(ev: Dictionary) -> void:
 	if not attacks.is_empty():
 		a_name = String(attacks[int(ev.get("step", 0)) % attacks.size()])
 		recover = String((ch.get("recover", {}) as Dictionary).get(a_name, ""))
-	fx.attack(v, a_name, speed, recover, float(ev.get("windup", -1.0)))
+	# swing sound: heroes always (low priority), enemies only on screen and only when a voice is free
+	var whoosh := 1 if u.side == Sim.SIDE_KNIGHT else (0 if cam.is_position_in_frustum(v.global_position) else -1)
+	fx.attack(v, a_name, speed, recover, float(ev.get("windup", -1.0)), whoosh)
 
 
 ## A blow lands: its tier by what it did (kill, heavy or knockdown, a shot, a normal blow), scaled by who is in it
@@ -1325,6 +1327,18 @@ func _strike_fx(ev: Dictionary) -> void:
 	var zone_hint := ""
 	if ranged:
 		zone_hint = "head" if randf() < 0.2 else "torso"
+	# sound priority: a hero's death > a commander's death or a heavy blow > a blow on a hero or a kill > a hero's
+	# normal blow > a shot (data/hit_feel.json `sound`: a full category pushes out the least important)
+	var prio := 2
+	if kill and tg.side == Sim.SIDE_KNIGHT:
+		prio = 5
+	elif (kill and (tg.leader or tg.skill != "")) or name == "heavy":
+		prio = 4
+	elif kill or tg.side == Sim.SIDE_KNIGHT:
+		prio = 3
+	elif ranged:
+		prio = 1
+	t["prio"] = prio
 	fx.impact(av, tv, t, speed, kill, blocked, zone_hint)
 
 
